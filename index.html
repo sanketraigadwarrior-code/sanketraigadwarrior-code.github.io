@@ -367,10 +367,10 @@ const LISTS = {
 
 /* ---------- monthly figures and stars ---------- */
 // kind: % is averaged in a total, everything else is added up. The labels are also the column names of the upload.
-const COLS = { target: 'Target', achieved: 'Achievement', logins: 'Logins', disbCount: 'Disbursed files', disbAmt: 'Disbursed amount', insurance: 'Insurance %', upi: 'UPI %', aiOpen: 'AA Bitly open', vahan: 'Vahan verification', leads: 'Total leads', clicks: 'Call click', connects: 'Call connect', converts: 'Convert' };
-const LABEL = { ...COLS, ach: 'Achievement %', short: 'Shortfall', drr: 'DRR (needed per day)', days: 'Attendance' };
-const PCT = ['ach', 'insurance', 'upi'];
-const SEGS = { perf: ['Performance', ['target', 'achieved', 'ach', 'short', 'drr']], matrix: ['Matrix', ['insurance', 'upi', 'aiOpen', 'vahan']], lms: ['LMS performance', ['leads', 'clicks', 'connects', 'converts']], biz: ['Logins and disbursement', ['logins', 'disbCount', 'disbAmt']] };
+const COLS = { target: 'Target', achieved: 'Achievement', logins: 'Logins', disbCount: 'Disbursed files', disbAmt: 'Disbursed amount', insurance: 'Insurance %', upi: 'UPI %', aiOpen: 'AA Bitly open', vahan: 'Vahan verification', leads: 'Total lead', clicks: 'Call click', rings: 'Call ring', connects: 'Call connect', converts: 'Disbursed' };
+const LABEL = { ...COLS, ach: 'Achievement %', short: 'Shortfall', drr: 'DRR (needed per day)', days: 'Attendance', clickPct: 'Click %', ringPct: 'Ring %', converts: 'Disbursed (LMS)' };
+const PCT = ['ach', 'clickPct', 'ringPct', 'insurance', 'upi', 'aiOpen', 'vahan'];
+const SEGS = { perf: ['Performance', ['target', 'achieved', 'ach', 'short', 'drr']], matrix: ['Matrix', ['insurance', 'upi', 'aiOpen', 'vahan']], lms: ['LMS performance', ['leads', 'clicks', 'clickPct', 'rings', 'ringPct', 'connects', 'converts']], biz: ['Logins and disbursement', ['logins', 'disbCount', 'disbAmt']] };
 const STAR = { disbAmt: 'Star 1: most disbursement', logins: 'Star 2: most logins', days: 'Star 3: best attendance' };
 let old = null;
 const monthLabel = (m) => mon[+m.slice(5) - 1] + ' ' + m.slice(0, 4);
@@ -386,12 +386,14 @@ function monthData() {
   return null;
 }
 function val(r, k, m) {
-  if (k === 'ach') return r.target > 0 && r.achieved !== null ? r.achieved / r.target * 100 : null;
+  if (k === 'ach') return r.target > 0 && r.achieved !== null ? r.achieved * 100 / r.target : null;
   if (k === 'short') return r.target === null ? null : Math.max(0, r.target - (r.achieved || 0));
-  if (k === 'drr') { const s = val(r, 'short', m), left = m === S.today.slice(0, 7) ? lastDay(m) - +S.today.slice(8) + 1 : 0; return s === null || !left ? null : Math.ceil(s / left); }
+  if (k === 'clickPct') return r.leads > 0 && r.clicks !== null ? r.clicks * 100 / r.leads : null;
+  if (k === 'ringPct') return r.clicks > 0 && r.rings !== null ? r.rings * 100 / r.clicks : null;
+  if (k === 'drr') { const s = val(r, 'short', m); return s === null || m !== S.today.slice(0, 7) ? null : Math.round(s / Math.max(1, lastDay(m) - +S.today.slice(8))); }
   return r[k];
 }
-const show = (v, k) => v === null || v === undefined ? '-' : PCT.includes(k) ? Math.round(v * 10) / 10 + '%' : (k === 'disbAmt' ? '₹' : '') + Number(v).toLocaleString('en-IN');
+const show = (v, k) => v === null || v === undefined ? '-' : PCT.includes(k) ? (COLS[k] ? Math.round(v * 10) / 10 : Math.round(v)) + '%' : (k === 'disbAmt' ? '₹' : '') + Number(v).toLocaleString('en-IN');
 function total(rows) {
   const t = {};
   Object.keys(COLS).forEach((k) => { const v = rows.map((r) => r[k]).filter((x) => x !== null); t[k] = !v.length ? null : v.reduce((a, x) => a + x, 0) / (PCT.includes(k) ? v.length : 1); });
@@ -413,7 +415,7 @@ Object.assign(VIEWS, {
     const line = (r, name, act) => `<tr><td data-l="Name">${name}</td>${cols.map((k) => `<td class="r num" data-l="${LABEL[k]}">${show(val(r, k, d.month), k)}</td>`).join('')}${admin() ? `<td class="r" data-l="">${act}</td>` : ''}</tr>`;
     return top + `<section class="panel">${pick}${rows.length ? `<div class="wrap"><table class="cards"><thead><tr><th>Name</th>${cols.map((k) => `<th class="r">${LABEL[k]}</th>`).join('')}${admin() ? '<th></th>' : ''}</tr></thead><tbody>
       ${boss() ? line(total(rows), `<b>${admin() && !F.team ? 'All teams' : 'Team total'}</b>`, '') : ''}${rows.map((r) => line(r, esc(r.name), b('figEdit', 'Edit', r.personId, 'sm'))).join('')}</tbody></table></div>` : none('No FTC in this team.')}
-      ${seg === 'perf' ? '<p class="small soft" style="margin-top:12px">Shortfall is the target minus the achievement. DRR is the shortfall divided by the days left in this month, counting today.</p>' : ''}</section>`;
+      ${seg === 'perf' ? '<p class="small soft" style="margin-top:12px">Shortfall is the target minus the achievement. DRR is the shortfall divided by the days left in this month after today.</p>' : seg === 'lms' ? '<p class="small soft" style="margin-top:12px">Click % is call click out of total lead. Ring % is call ring out of call click.</p>' : ''}</section>`;
   },
   star() {
     const d = monthData(), top = head('Star', monthPick(), d ? tillLine(d) : '');
@@ -442,10 +444,15 @@ function cells(text) {
   return out.map((r) => r.map((x) => x.trim())).filter((r) => r.some(Boolean));
 }
 const plain = (x) => x.toLowerCase().replace(/%/g, 'pct').replace(/[^a-z0-9]/g, '');
+// Other spellings of a column name. A line with group titles may stand above the column names.
+const ALSO = { achieved: ['achive', 'achieve', 'achieved'], leads: ['totalleads'], converts: ['convert'] };
+const isCode = (x) => ['dmecode', 'dme', 'code', 'loginid'].includes(plain(x));
 function readFigures(text) {
-  const rows = cells(text.trim()), h = (rows.shift() || []).map(plain), code = h.findIndex((x) => ['dmecode', 'dme', 'code', 'loginid'].includes(x));
+  const rows = cells(text.replace(/^\s*\n|\s+$/g, ''));
+  if (!(rows[0] || []).some(isCode)) rows.shift();
+  const names = rows.shift() || [], code = names.findIndex(isCode), h = names.map(plain);
   if (code < 0) throw new Error('The first line must have the column names, with one column called DME code.');
-  const at = Object.entries(COLS).map(([k, l]) => [k, h.indexOf(plain(l))]).filter((x) => x[1] >= 0);
+  const at = Object.entries(COLS).map(([k, l]) => [k, h.findIndex((x) => x === plain(l) || (ALSO[k] || []).includes(x) || (k === 'upi' && x.endsWith('upipct')))]).filter((x) => x[1] >= 0);
   if (!at.length) throw new Error('No known column was found. Use the names from the Download sheet button.');
   return { rows: rows.filter((r) => r[code]).map((r) => at.reduce((o, [k, i]) => { o[k] = r[i]; return o; }, { code: r[code] })), found: at.map(([k]) => COLS[k]) };
 }
