@@ -130,6 +130,13 @@ dialog::backdrop{background:#0b1f4799}
 #inst{position:fixed;left:12px;right:12px;bottom:12px;max-width:420px;margin:auto;z-index:9;display:flex;gap:12px;align-items:center;justify-content:space-between;background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px;box-shadow:0 8px 28px #0b2e6f40}
 #inst[hidden]{display:none}
 #upd{position:fixed;inset:0;z-index:20}
+body:has(#root .login) #upd{display:none}
+body:has(#inst:not([hidden])) #root .login{padding-bottom:110px}
+.upbox{margin-top:18px;padding-top:16px;border-top:1px solid var(--line);text-align:center}
+.upbox .btn{width:100%}
+.upbox p{display:none;margin-bottom:10px;font-weight:600}
+.newver .upbox p{display:block}
+.newver .upbox .btn{background:var(--blue);border-color:var(--blue);color:#fff}
 </style>
 </head>
 <body>
@@ -563,7 +570,7 @@ function login(msg = '') {
   $('#root').innerHTML = `<div class="login"><div>${brand()}<div class="seg" role="group" aria-label="Log in as">${[['admin', 'Admin'], ['manager', 'Manager'], ['staff', 'FTC']].map(([k, l]) => `<button data-act="role" data-id="${k}" aria-pressed="${k === role}">${l}</button>`).join('')}</div>
     <form novalidate><div id="who" ${role === 'admin' ? 'hidden' : ''}>${namePick()}</div>${inp('pin', 'PIN', '', 'type="password" inputmode="numeric" maxlength="6" autocomplete="off"')}
     <p class="err" role="alert" ${msg ? '' : 'hidden'}>${esc(msg)}</p><button class="btn main">Log in</button></form><p class="small soft" style="margin-top:14px">${role === 'admin' ? '' : 'Forgot your PIN? Ask the admin for a new one.'}</p>
-    ${window.DEMO ? `<div class="demo"><p class="soft" style="margin-bottom:8px">Demo on this computer. Open as:</p><div class="acts">${DEMO.logins.map(([l], i) => b('demo', l, i, 'sm')).join('')}</div></div>` : ''}</div></div>`;
+    ${window.DEMO ? `<div class="demo"><p class="soft" style="margin-bottom:8px">Demo on this computer. Open as:</p><div class="acts">${DEMO.logins.map(([l], i) => b('demo', l, i, 'sm')).join('')}</div></div>` : ''}<div class="upbox"><p>New version ready</p><button type="button" class="btn" id="upnow">Update app</button></div></div></div>`;
   bind($('.login form'), (d) => enter({ ...d, role }));
 }
 if (store.get()) { $('#root').innerHTML = `<main>${none('Loading…')}</main>`; call('boot').then((r) => { S = r; draw(); }).catch((e) => { if (store.get()) login(e.message); }); }

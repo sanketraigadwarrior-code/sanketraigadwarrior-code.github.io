@@ -1,16 +1,18 @@
 'use strict';
-const VERSION = '6505b1f0d1';
-/* A newer version is on the server: ask for it before anything else. */
+const VERSION = '884a225313';
+const newest = async () => (await (await fetch('version.json?' + Date.now(), { cache: 'no-store' })).json()).v;
+/* A newer version is on the server: the login page marks its Update button, inside the CRM a page asks for it. */
 async function checkVersion() {
   try {
-    const v = (await (await fetch('version.json?' + Date.now(), { cache: 'no-store' })).json()).v;
+    const v = await newest();
     if (v === VERSION || Date.now() - (sessionStorage.updated || 0) < 120000) return;
     document.getElementById('dlg').close();
+    document.body.classList.add('newver');
     document.getElementById('upd').hidden = false;
   } catch {}
 }
-document.querySelector('#upd button').onclick = async (e) => {
-  e.target.disabled = true; e.target.textContent = 'Updating…';
+async function update(button) {
+  button.disabled = true; button.textContent = 'Updating…';
   sessionStorage.updated = Date.now();
   try {
     for (const k of await caches.keys()) await caches.delete(k);
@@ -18,7 +20,13 @@ document.querySelector('#upd button').onclick = async (e) => {
     if (r) await Promise.race([r.update(), new Promise((ok) => setTimeout(ok, 5000))]);
   } catch {}
   location.reload();
-};
+}
+document.querySelector('#upd button').onclick = (e) => update(e.target);
+document.addEventListener('click', async (e) => {
+  if (e.target.id !== 'upnow') return;
+  try { if (await newest() === VERSION) toast('You already have the newest version'); else update(e.target); }
+  catch { toast('No connection. Check the internet and try again.'); }
+});
 checkVersion();
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !document.getElementById('dlg').open) checkVersion(); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
