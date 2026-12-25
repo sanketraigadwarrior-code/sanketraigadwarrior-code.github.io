@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = 'a9442854a6';
+const VERSION = '6505b1f0d1';
 /* A newer version is on the server: ask for it before anything else. */
 async function checkVersion() {
   try {
