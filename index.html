@@ -110,6 +110,7 @@ dialog::backdrop{background:#0b1f4799}
 .seg button[aria-pressed=true]{background:var(--blue);color:#fff}
 .tm{display:flex;gap:12px;align-items:center} .crest{flex:none;border-radius:50%;background:#fff} #who{display:grid;gap:14px} .swap{border:0;background:none;padding:0;justify-self:start;color:var(--blue);font-weight:600;font-size:14px}
 .cam{position:relative;flex:none;width:124px;height:148px;border-radius:16px;overflow:hidden;display:grid;place-items:center;align-content:center;gap:6px;background:#e9f0fe;border:2px dashed #7fa3ea;color:var(--blue);font-weight:600;font-size:14px;text-align:center;cursor:pointer} .cam.on{border:2px solid var(--blue);cursor:default} label.cam.on{cursor:pointer} .cam img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover} .cam i{position:absolute;left:0;right:0;bottom:0;padding:5px;background:rgba(10,42,110,.82);color:#fff;font:600 12px/1.3 inherit;font-style:normal} .chk{display:flex;gap:18px;align-items:center} .chk>div{flex:1;min-width:0} .chk .btn{margin-top:12px} .face{position:relative;flex:none;border:0;padding:0;background:none} .face>img{display:block;border-radius:12px;object-fit:cover} .face .crest{position:absolute;right:-6px;bottom:-6px;border-radius:50%;border:2px solid #fff}
+.pr{flex-wrap:wrap} .pr>div:first-child{flex:1 1 200px} .num{font-weight:600;font-variant-numeric:tabular-nums}
 .btn.wa{color:#0b7a3e;border-color:#9ad8b6}
 .stars{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:14px;margin-bottom:18px} .star{background:linear-gradient(165deg,#fff6df,#fff 60%);border:1px solid #f0d590;border-radius:12px;padding:16px} .star>b{display:block;color:var(--warn);margin-bottom:10px} .star .tm+.tm{margin-top:10px} .run{margin:14px 0 10px;padding-top:10px;border-top:1px dashed #e3c676;color:var(--warn);font-weight:600;font-size:14px} .star h2{line-height:1.3} .chips{display:flex;flex-wrap:wrap;gap:8px} .seg.four{grid-template-columns:repeat(auto-fit,minmax(130px,1fr));max-width:640px}
 .demo{margin-top:20px;border-top:1px solid var(--line);padding-top:16px}
@@ -299,7 +300,7 @@ function checkCard() {
     : today ? `<div class="cam on"><img src="${today}" alt="Your photo today"><i>In ${tm(s.a.inAt)}</i></div>` : '';
   return `<section class="panel"><div class="chk">${shot}<div><h2>My attendance</h2><p class="soft">${line}</p>${open ? '<p class="small soft">The photo is optional. ' + (boss() ? 'Only the admin sees it.' : 'Your manager and the admin see it, and everyone does when you are in the top five on the Star page.') + '</p>' : ''}${act}</div></div></section>`;
 }
-/** Opens WhatsApp with the message ready; the person presses send. Only for the admin and managers, and only with a number. */
+/** Opens WhatsApp with the message ready; the person presses send. The server sends mobile numbers to the admin only, so only the admin gets this button. */
 const wa = (id, text) => { const p = person(id); return boss() && p?.mobile && id !== S.me.id ? `<a class="btn sm wa" href="https://wa.me/91${esc(p.mobile)}?text=${encodeURIComponent(`नमस्कार ${p.name.split(' ')[0]},\n${text}`)}" target="_blank" rel="noopener">WhatsApp</a>` : ''; };
 const taskMsg = (t) => `तुमच्यासाठी काम: *${t.title}*${t.detail ? '\n' + t.detail : ''}\nशेवटची तारीख: ${dt(t.due)}\n\nॲपमध्ये पहा: https://sanketraigadwarrior-code.github.io/\n${S.me.name}, Sanket Raigad Warriors`;
 const taskRow = (t) => `<div class="row"><div><b>${esc(t.title)}</b>${t.detail ? `<p>${esc(t.detail)}</p>` : ''}
@@ -368,11 +369,12 @@ const VIEWS = {
     const all = admin() ? S.people : S.directory;
     const off = (p) => !admin() ? '' : !p.active ? tag('Not active', 'bad') : p.hasPin ? '' : tag('No PIN yet', 'warn');
     const acts = (p) => { const own = person(p.id); return (own && own.mobile && p.id !== S.me.id ? `<a class="btn sm" href="tel:+91${esc(own.mobile)}">Call</a>` : '') + wa(p.id, '') + (admin() ? b('personEdit', 'Edit', p.id, 'sm') : ''); };
+    const num = (p) => admin() ? `<p class="num">${p.mobile ? esc(p.mobile.slice(0, 5) + ' ' + p.mobile.slice(5)) : 'No mobile number'}</p>` : '';
     const you = (p) => p.id === S.me.id ? tag('You', 'tint') : '';
     const card = (m) => {
       const ps = all.filter((p) => p.managerId === m.id);
-      return `<section class="panel"><div class="row"><div class="tm">${crest(m.name, 64)}<div><h2>${esc(teamName(m.name))} ${you(m)}</h2><p class="small soft">Manager (BSM) ${esc(m.name)}${m.code ? ', DME ' + esc(m.code) : ''}${boss() ? `, ${ps.length} FTC${ps.length === 1 ? '' : 's'}` : ''} ${off(m)}</p></div></div><div class="acts">${acts(m)}</div></div>
-      ${ps.map((p) => `<div class="row"><div><b>${esc(p.name)}</b> ${you(p)} ${off(p)}<p class="small soft">${esc([p.code && 'DME ' + p.code, p.designation, p.location, p.joined && 'joined ' + dt(p.joined)].filter(Boolean).join(', '))}</p></div><div class="acts">${acts(p)}</div></div>`).join('') || none('No team members yet.')}</section>`;
+      return `<section class="panel"><div class="row pr"><div class="tm">${crest(m.name, 64)}<div><h2>${esc(teamName(m.name))} ${you(m)}</h2><p class="small soft">Manager (BSM) ${esc(m.name)}${m.code ? ', DME ' + esc(m.code) : ''}${boss() ? `, ${ps.length} FTC${ps.length === 1 ? '' : 's'}` : ''} ${off(m)}</p>${num(m)}</div></div><div class="acts">${acts(m)}</div></div>
+      ${ps.map((p) => `<div class="row pr"><div><b>${esc(p.name)}</b> ${you(p)} ${off(p)}${num(p)}<p class="small soft">${esc([p.code && 'DME ' + p.code, p.designation, p.location, p.joined && 'joined ' + dt(p.joined)].filter(Boolean).join(', '))}</p></div><div class="acts">${acts(p)}</div></div>`).join('') || none('No team members yet.')}</section>`;
     };
     const mine = teamOf(S.me), ms = all.filter((p) => p.role === 'manager');
     const shown = ms.filter((m) => !F.team || m.id === F.team).sort((x, y) => (y.id === mine) - (x.id === mine));
