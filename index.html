@@ -247,7 +247,7 @@ function draw() {
   <div class="app"><nav class="rail" aria-label="Main">${brand()}
     ${tabs().map(([k, l, n]) => `<button data-act="go" data-id="${k}" ${k === view ? 'aria-current="page"' : ''}><span>${l}</span>${n ? `<span class="count">${n}</span>` : ''}</button>`).join('')}
     <span class="out" style="flex:1"></span>
-    <button class="out" data-act="account"><span>${esc(S.me.name)}<br><span class="small">${esc(S.me.code)}</span></span></button>
+    <button class="out" data-act="account"><span>${esc(S.me.name)}<br><span class="small">${esc(S.me.code || ROLE[S.me.role])}</span></span></button>
   </nav><main>${VIEWS[view]()}</main></div>`;
   $('.rail').scrollLeft = railX;
 }
@@ -329,8 +329,8 @@ const VIEWS = {
     const you = (p) => p.id === S.me.id ? tag('You', 'tint') : '';
     const card = (m) => {
       const ps = all.filter((p) => p.managerId === m.id);
-      return `<section class="panel"><div class="row"><div class="tm">${crest(m.name, 64)}<div><h2>${esc(teamName(m.name))} ${you(m)}</h2><p class="small soft">Manager (BSM) ${esc(m.name)}, DME ${esc(m.code)}${boss() ? `, ${ps.length} FTC${ps.length === 1 ? '' : 's'}` : ''} ${off(m)}</p></div></div><div class="acts">${acts(m)}</div></div>
-      ${ps.map((p) => `<div class="row"><div><b>${esc(p.name)}</b> ${you(p)} ${off(p)}<p class="small soft">${esc(['DME ' + p.code, p.designation, p.location, p.joined && 'joined ' + dt(p.joined)].filter(Boolean).join(', '))}</p></div><div class="acts">${acts(p)}</div></div>`).join('') || none('No team members yet.')}</section>`;
+      return `<section class="panel"><div class="row"><div class="tm">${crest(m.name, 64)}<div><h2>${esc(teamName(m.name))} ${you(m)}</h2><p class="small soft">Manager (BSM) ${esc(m.name)}${m.code ? ', DME ' + esc(m.code) : ''}${boss() ? `, ${ps.length} FTC${ps.length === 1 ? '' : 's'}` : ''} ${off(m)}</p></div></div><div class="acts">${acts(m)}</div></div>
+      ${ps.map((p) => `<div class="row"><div><b>${esc(p.name)}</b> ${you(p)} ${off(p)}<p class="small soft">${esc([p.code && 'DME ' + p.code, p.designation, p.location, p.joined && 'joined ' + dt(p.joined)].filter(Boolean).join(', '))}</p></div><div class="acts">${acts(p)}</div></div>`).join('') || none('No team members yet.')}</section>`;
     };
     const mine = teamOf(S.me), ms = all.filter((p) => p.role === 'manager');
     const shown = ms.filter((m) => !F.team || m.id === F.team).sort((x, y) => (y.id === mine) - (x.id === mine));
@@ -371,7 +371,7 @@ const COLS = { target: 'Target', achieved: 'Achievement', logins: 'Logins', disb
 const LABEL = { ...COLS, ach: 'Achievement %', short: 'Shortfall', drr: 'DRR (needed per day)', days: 'Attendance', clickPct: 'Click %', ringPct: 'Ring %', converts: 'Disbursed (LMS)' };
 const PCT = ['ach', 'clickPct', 'ringPct', 'insurance', 'upi', 'aiOpen', 'vahan'];
 const SEGS = { perf: ['Performance', ['target', 'achieved', 'ach', 'short', 'drr']], matrix: ['Matrix', ['insurance', 'upi', 'aiOpen', 'vahan']], lms: ['LMS performance', ['leads', 'clicks', 'clickPct', 'rings', 'ringPct', 'connects', 'converts']], biz: ['Logins and disbursement', ['logins', 'disbCount', 'disbAmt']] };
-const STAR = { disbAmt: 'Star 1: most disbursement', logins: 'Star 2: most logins', days: 'Star 3: best attendance' };
+const STAR = { ach: 'Highest achievement %', achieved: 'Highest achievement number', disbAmt: 'Most disbursement', logins: 'Most logins', days: 'Best attendance' };
 let old = null;
 const monthLabel = (m) => mon[+m.slice(5) - 1] + ' ' + m.slice(0, 4);
 const lastDay = (m) => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5), 0)).getUTCDate();
@@ -400,9 +400,10 @@ function total(rows) {
   return t;
 }
 const tillLine = (d) => d.till ? 'Updated till ' + dt(d.till) : 'No figures for this month yet';
-const starWho = (s, n) => s.who.slice(0, 3).map((w) => `<div class="tm">${crest(w.manager, n)}<div><h2>${esc(w.name)}</h2><p class="small soft">${esc(teamName(w.manager))}${w.value ? ', ' + (s.key === 'days' ? w.value + ' days' : show(w.value, s.key)) : ''}</p></div></div>`).join('') + (s.who.length > 3 ? `<p class="small soft" style="margin-top:8px">and ${s.who.length - 3} more with the same figure</p>` : '') || none('No figures yet.');
-const starCards = (d) => `<div class="stars">${d.stars.map((s) => `<section class="star"><b>★ ${STAR[s.key]}</b>${starWho(s, 44)}</section>`).join('')}</div>`;
-const starLine = () => S.month.stars.some((s) => s.who.length) ? `<div class="head" style="margin-bottom:10px"><h2>Stars of ${monthLabel(S.month.month)}</h2>${b('go', 'All ranks', 'star', 'sm')}</div>` + starCards(S.month) : '';
+const starWho = (s, n) => s.who.slice(0, 3).map((w) => `<div class="tm">${crest(w.manager, n)}<div><h2>${w.rank ? w.rank + '. ' : ''}${esc(w.name)}</h2><p class="small soft">${esc(teamName(w.manager))}${w.value ? ', ' + (s.key === 'days' ? w.value + ' days' : show(w.value, s.key)) : ''}</p></div></div>`).join('') + (s.who.length > 3 ? `<p class="small soft" style="margin-top:8px">and ${s.who.length - 3} more with the same figure</p>` : '') || none('No figures yet.');
+const allStars = (d) => [...(d.tops || []), ...d.stars].filter((s) => s.who.length);
+const starCards = (d) => `<div class="stars">${allStars(d).map((s) => `<section class="star"><b>★ ${STAR[s.key]}</b>${starWho(s, 44)}</section>`).join('')}</div>`;
+const starLine = () => allStars(S.month).length ? `<div class="head" style="margin-bottom:10px"><h2>Stars of ${monthLabel(S.month.month)}</h2>${b('go', 'All ranks', 'star', 'sm')}</div>` + starCards(S.month) : '';
 const rankChips = (r, d) => `<div class="chips">${Object.keys(d.size).filter((k) => r.ranks[k]).map((k) => tag(`${LABEL[k]}: ${r.ranks[k]} of ${d.size[k]}`, r.ranks[k] === 1 ? 'warn' : r.ranks[k] <= 5 ? 'ok' : 'tint')).join('') || none('No figures yet.')}</div>`;
 
 Object.assign(VIEWS, {
@@ -420,11 +421,12 @@ Object.assign(VIEWS, {
   star() {
     const d = monthData(), top = head('Star', monthPick(), d ? tillLine(d) : '');
     if (!d) return top + none('Loading…');
-    const teams = [...d.teams].sort((x, y) => (x.ranks.disbAmt || 99) - (y.ranks.disbAmt || 99));
+    const by = d.size.disbAmt ? 'disbAmt' : 'ach', order = (x, y) => (x.ranks[by] || 999) - (y.ranks[by] || 999), teams = [...d.teams].sort(order);
+    const cols = ['ach', 'achieved', 'disbAmt', 'logins'].filter((k) => k[0] === 'a' || d.size[k]);
     const rank = (n) => n ? `<b>${n}</b>` : '-';
-    const rows = [...d.rows].sort((x, y) => (x.ranks.disbAmt || 999) - (y.ranks.disbAmt || 999)).filter((r) => !admin() || !F.team || r.managerId === F.team);
+    const rows = [...d.rows].sort(order).filter((r) => !admin() || !F.team || r.managerId === F.team);
     return top + starCards(d) + `<div class="two"><section class="panel"><h2>${boss() ? 'Ranks of each FTC' : 'My ranks'}</h2>${admin() ? `<div class="filters">${teamPick()}</div>` : ''}${rows.map((r) => boss() ? `<div class="row"><div><b>${esc(r.name)}</b><div style="margin-top:6px">${rankChips(r, d)}</div></div></div>` : rankChips(r, d)).join('') || none('No figures yet.')}</section>
-      <section class="panel"><h2>Team ranking</h2><table><thead><tr><th>Team</th><th class="r">Disbursement</th><th class="r">Logins</th></tr></thead><tbody>${teams.map((x) => `<tr><td><span class="tm">${crest(x.name, 36)}${esc(teamName(x.name))}</span></td><td class="r num">${rank(x.ranks.disbAmt)}${x.disbAmt ? `<br><span class="small soft">${show(x.disbAmt, 'disbAmt')}</span>` : ''}</td><td class="r num">${rank(x.ranks.logins)}${x.logins ? `<br><span class="small soft">${show(x.logins, 'logins')}</span>` : ''}</td></tr>`).join('')}</tbody></table></section></div>`;
+      <section class="panel"><h2>Team ranking</h2><table><thead><tr><th>Team</th>${cols.map((k) => `<th class="r">${LABEL[k]}</th>`).join('')}</tr></thead><tbody>${teams.map((x) => `<tr><td><span class="tm">${crest(x.name, 36)}${esc(teamName(x.name))}</span></td>${cols.map((k) => `<td class="r num">${rank(x.ranks[k])}${x[k] ? `<br><span class="small soft">${show(x[k], k)}</span>` : ''}</td>`).join('')}</tr>`).join('')}</tbody></table></section></div>`;
   },
 });
 
@@ -528,13 +530,13 @@ const ACT = {
   personEdit: (id) => personForm(person(id)),
   noticeNew: () => form('Write a notice', inp('title', 'Title', '', 'maxlength="100"') + '<label>Message<textarea name="body" maxlength="1000"></textarea></label>' + (admin() ? `<label>Who sees it<select name="teamId"><option value="">Everyone</option>${managers().filter((m) => m.active).map((m) => opt(m.id, m.name + '’s team')).join('')}</select></label>` : ''), 'Send notice', (d) => change('noticeAdd', d, 'Notice sent')),
   noticeDelete: (id) => ask('Delete this notice for everyone?', 'Delete notice', () => change('noticeDelete', { id }, 'Notice deleted')),
-  account: () => pop(esc(S.me.name), `<p class="soft">${esc(S.me.code)}, ${esc(S.me.designation || ROLE[S.me.role])}</p><div class="acts" style="margin-top:16px">${b('refresh', 'Refresh data')}${b('pin', 'Change PIN')}${admin() ? b('personEdit', 'Edit my details', S.me.id) : ''}${b('logout', 'Log out')}</div>`),
+  account: () => pop(esc(S.me.name), `<p class="soft">${S.me.code ? esc(S.me.code) + ', ' : ''}${esc(S.me.designation || ROLE[S.me.role])}</p><div class="acts" style="margin-top:16px">${b('refresh', 'Refresh data')}${b('pin', 'Change PIN')}${admin() ? b('personEdit', 'Edit my details', S.me.id) : ''}${b('logout', 'Log out')}</div>`),
   refresh: () => run('boot', {}, 'Up to date'),
   pin: () => form('Change PIN', inp('oldPin', 'Current PIN', '', 'type="password" inputmode="numeric" maxlength="6" autocomplete="current-password"') + inp('newPin', 'New PIN (4 to 6 digits)', '', 'type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"'), 'Change PIN', async (d) => { const r = await call('pinChange', d); store.set(r.token); S = r.boot; $('#dlg').close(); draw(); toast('PIN changed'); }),
   logout: async () => { try { await call('logout'); } catch {} store.set(''); S = null; rep = null; names = null; view = 'today'; $('#dlg').close(); login(); },
   csv: () => {
     if (!rep) return;
-    saveCsv(`report-${rep.from}-to-${rep.to}`, [['ID', 'Name', 'Manager', 'Days present', 'Days on leave', 'Tasks done', 'Tasks late'], ...LISTS.rows().map((r) => [r.code, r.name, S.names[r.managerId], r.days, r.leave, r.tasks, r.late])]);
+    saveCsv(`report-${rep.from}-to-${rep.to}`, [[...(admin() ? ['DME code'] : []), 'Name', 'Manager', 'Days present', 'Days on leave', 'Tasks done', 'Tasks late'], ...LISTS.rows().map((r) => [...(admin() ? [r.code] : []), r.name, S.names[r.managerId], r.days, r.leave, r.tasks, r.late])]);
   },
   seg: (k) => { F.seg = k; draw(); },
   figUpload: () => { const m = F.month || S.month.month; form('Upload figures for ' + monthLabel(m), `<p class="soft">Press Download sheet first, fill it in Excel, then copy all rows with the column names and paste them here, or choose the file saved as CSV. Empty cells keep the old figure.</p>` + tillInp(m) + `<label>Paste from Excel<textarea name="text" style="white-space:pre"></textarea></label><label>Or a CSV file<input type="file" name="file" accept=".csv,text/csv"></label>`, 'Save figures', async (d) => {
