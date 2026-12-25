@@ -244,6 +244,7 @@ const myTasks = () => openTasks().filter((t) => t.assigneeId === S.me.id);
 function tabs() {
   return [
     ['today', 'Today'],
+    ['proj', 'Projection'],
     ['perf', 'Performance'],
     ['star', 'Star'],
     ['tasks', 'Tasks', myTasks().length],
@@ -367,7 +368,7 @@ const VIEWS = {
     const ps = workers().filter((p) => inTeam(p.id)).map((p) => ({ p, s: state(p, day) })).filter((x) => !F.att || x.s.k === F.att);
     return head('Attendance') + `<section class="panel"><div class="filters"><input type="date" data-f="day" aria-label="Date" max="${S.today}" min="${plus(S.today, -61)}" value="${day}">
       <select data-f="att" aria-label="Status">${[['', 'Everyone'], ['in', 'On duty'], ['out', 'Checked out'], ['leave', 'On leave'], ['none', 'Not checked in']].map(([v, l]) => opt(v, l, F.att)).join('')}</select>${teamPick()}</div>
-      ${ps.length ? `<table class="cards"><thead><tr><th>Name</th><th>Manager</th><th>In</th><th>Out</th><th>Status</th></tr></thead><tbody>${ps.map(({ p, s }) => `<tr><td data-l="Name"><span class="tm">${s.a?.photo && pics[p.id]?.date === day ? `<button class="face" data-act="face" data-id="${p.id}" aria-label="Open photo">${face(p.id, '', 44)}</button>` : ''}<b>${esc(p.name)}</b></span></td><td data-l="Manager">${p.role === 'manager' ? 'Is a manager' : nm(p.managerId)}</td><td class="num" data-l="In">${tm(s.a?.inAt) || '-'}</td><td class="num" data-l="Out">${tm(s.a?.outAt) || '-'}</td><td data-l="Status">${stateTag(s)}</td></tr>`).join('')}</tbody></table>` : none('Nobody matches this filter.')}</section>`;
+      ${ps.length ? `<table class="cards"><thead><tr><th>Name</th><th>Manager</th><th>In</th><th>Out</th><th>Status</th></tr></thead><tbody>${ps.map(({ p, s }) => `<tr><td data-l="Name"><span class="tm">${s.a?.photo && pics[p.id]?.date === day ? `<button class="face" data-act="face" data-id="${p.id}" aria-label="Open photo">${face(p.id, '', 44)}</button>` : ''}<b>${esc(p.name)}</b></span></td><td data-l="Manager">${p.role === 'manager' ? 'Is a manager' : nm(p.managerId)}</td><td class="num" data-l="In">${tm(s.a?.inAt) || '-'}</td><td class="num" data-l="Out">${tm(s.a?.outAt) || '-'}</td><td data-l="Status"><span class="tm">${stateTag(s)}${s.k === 'none' && day === S.today ? wa(p.id, comeMsg) : ''}</span></td></tr>`).join('')}</tbody></table>` : none('Nobody matches this filter.')}</section>`;
   },
 
   leave() {
@@ -465,7 +466,39 @@ const starCards = (d, seg) => `<div class="stars">${seg === 'more' ? d.stars.fil
 const starLine = () => S.month.till ? `<div class="head" style="margin-bottom:10px"><div><h2>Stars of ${monthLabel(S.month.month)}</h2><p class="small soft">${dataLine(S.month)}</p></div>${b('go', 'All stars', 'star', 'sm')}</div>` + starCards(S.month, 'perf') : '';
 const rankChips = (r, d, keys) => `<div class="chips">${keys.filter((k) => r.ranks[k]).map((k) => tag(`${LABEL[k]}: ${r.ranks[k]} of ${d.size[k]}`, r.ranks[k] === 1 ? 'warn' : r.ranks[k] <= 5 ? 'ok' : 'tint')).join('') || none('No figures yet.')}</div>`;
 
+/* ---------- daily projection ---------- */
+const PROJ = { do: 'DO', di: 'Total DI', dealer: 'Dealer activation', ntb: 'NTB DO', irf: 'IRF', cross: 'Cross-sell', cs1499: '1499 CS', lms: 'LMS connect' };
+const projKeys = Object.keys(PROJ);
+const projSum = (rows) => projKeys.reduce((o, k) => { o[k] = rows.reduce((n, r) => n + r[k], 0); return o; }, {});
+let proj = null;
+const projTable = (first, lines) => `<div class="wrap"><table class="cards"><thead><tr><th>${first}</th>${projKeys.map((k) => `<th class="r">${PROJ[k]}</th>`).join('')}</tr></thead><tbody>${lines.map(([name, r]) => `<tr><td data-l="${first}">${name}</td>${projKeys.map((k) => `<td class="r num" data-l="${PROJ[k]}">${r ? r[k] : '-'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+function projForm(date) {
+  const fill = (d) => { const r = S.projections.find((x) => x.date === d); projKeys.forEach((k) => { $(`#dlg [name=${k}]`).value = r ? r[k] : ''; }); };
+  form('Projection', inp('date', 'Date', date || S.today, `type="date" min="${plus(S.today, -7)}" max="${S.today}"`) + `<div class="pair">${projKeys.map((k) => inp(k, PROJ[k], '', 'inputmode="numeric" maxlength="5" placeholder="0"')).join('')}</div>`, 'Save', (d) => change('projSave', d, 'Projection saved'));
+  fill(date || S.today);
+  $('#dlg [name=date]').onchange = (e) => fill(e.target.value);
+}
+function projMine() {
+  const ps = [...S.projections].sort(byNew('date')), now = ps.find((x) => x.date === S.today), month = ps.filter((x) => x.date.slice(0, 7) === S.today.slice(0, 7));
+  return head('Projection', b('projNew', now ? 'Change today’s numbers' : 'Add today’s numbers', S.today, 'main'), dt(S.today)) +
+    `<section class="panel"><h2>My numbers</h2>${ps.length ? projTable('Date', [[`<b>Total ${monthLabel(S.today.slice(0, 7))}</b>`, projSum(month)], ...ps.map((r) => [r.date >= plus(S.today, -7) ? `<button class="link" data-act="projNew" data-id="${r.date}">${dt(r.date)}</button>` : dt(r.date), r])]) : none('Nothing added yet.')}<p class="small soft" style="margin-top:12px">Tap a date to change it. You can fill or change the last 7 days.</p></section>`;
+}
+function projTeam() {
+  const from = F.pfrom || S.today, to = F.pto || from, key = store.get() + from + to, got = proj && proj.key === key;
+  if (!got || Date.now() - proj.at > 60000) {
+    const mine = proj = { key, at: Date.now(), rows: got ? proj.rows : null };
+    call('projections', { from, to }).then((r) => { mine.rows = r.rows; if (S && proj === mine && view === 'proj') draw(); }).catch((e) => { if (proj === mine) proj = null; if (S && view === 'proj') toast(e.message); });
+  }
+  const rows = proj.rows, ps = workers().filter((p) => p.role === 'staff' && inTeam(p.id)), of = (p) => rows.filter((r) => r.personId === p.id);
+  const filled = rows ? ps.filter((p) => of(p).length) : [], left = rows ? ps.filter((p) => !of(p).length) : [];
+  const ask = `आजचे Projection अजून भरलेले नाही. कृपया ॲपमध्ये भरा:\nhttps://sanketraigadwarrior-code.github.io/`;
+  return head('Projection', '', from === to ? dt(from) : dt(from) + ' to ' + dt(to)) + `<section class="panel"><div class="filters"><input type="date" data-f="pfrom" aria-label="From date" max="${S.today}" value="${from}"><input type="date" data-f="pto" aria-label="To date" min="${from}" max="${S.today}" value="${to}">${teamPick()}</div>
+    ${!rows ? none('Loading…') : filled.length ? projTable('Name', [[`<b>Total, ${filled.length} FTC</b>`, projSum(filled.flatMap(of))], ...filled.map((p) => [esc(p.name), projSum(of(p))])]) : none('Nobody has filled it yet.')}</section>` +
+    (left.length ? `<section class="panel"><h2>Not filled: ${left.length}</h2>${left.map((p) => `<div class="row"><div><b>${esc(p.name)}</b>${admin() ? `<p class="small soft">${nm(p.managerId)}</p>` : ''}</div>${from === S.today ? wa(p.id, ask) : ''}</div>`).join('')}</section>` : '');
+}
+
 Object.assign(VIEWS, {
+  proj: () => boss() ? projTeam() : projMine(),
   perf() {
     const d = monthData(), seg = F.seg || 'perf', cols = SEGS[seg][1];
     const top = head('Performance', admin() ? b('figUpload', 'Upload figures', '', 'main') + b('figCsv', 'Download sheet') : '', d ? dataLine(d) : '');
@@ -558,11 +591,21 @@ function taskForm() {
 let told = '';
 const READ = 'srw-crm-read';
 const unread = () => admin() ? [] : S.notices.filter((n) => n.byId !== S.me.id && n.createdAt.slice(0, 10) >= plus(S.today, -7) && !(kept(READ) || []).includes(n.id)).sort(byNew('createdAt'));
-const tellKey = () => [...unread(), ...myTasks()].map((x) => x.id).join();
+const tellKey = () => admin() ? 'team ' + S.today : [...unread(), ...myTasks()].map((x) => x.id).join();
+const comeMsg = 'आज तुमची हजेरी (Check in) अजून झालेली नाही. कृपया ॲप उघडून Check in करा:\nhttps://sanketraigadwarrior-code.github.io/';
+/** For the admin: who is on duty today and who is not, with WhatsApp next to each name. */
+function tellTeam() {
+  const ps = workers().map((p) => ({ p, k: state(p).k })), n = (k) => ps.filter((x) => x.k === k).length, not = ps.filter((x) => x.k === 'none').map((x) => x.p);
+  const fig = (k, l) => `<button class="fig" data-act="att" data-id="${k}"><b>${n(k)}</b><span class="soft">${l}</span></button>`;
+  const list = 'आज अजून Check in केलेले नाही:\n' + not.map((p, i) => `${i + 1}. ${p.name}`).join('\n') + '\n\nकृपया लगेच ॲपमध्ये Check in करा.\nhttps://sanketraigadwarrior-code.github.io/';
+  pop('Attendance today', `<div class="mytasks"><div class="figs">${fig('in', 'On duty')}${fig('none', 'Not checked in')}${fig('leave', 'On leave')}${fig('out', 'Checked out')}</div>
+    ${not.length ? `<div class="acts" style="margin:16px 0"><a class="btn wa" href="https://wa.me/?text=${encodeURIComponent(list)}" target="_blank" rel="noopener">Send this list to a WhatsApp group</a></div><h2>Not checked in: ${not.length}</h2>${[...managers().filter((m) => m.active)].map((m) => not.filter((p) => teamOf(p) === m.id)).flat().map((p) => `<div class="row"><div><b>${esc(p.name)}</b><p class="small soft">${p.role === 'manager' ? 'Manager (BSM)' : esc(teamName(S.names[p.managerId] || ''))}</p></div>${wa(p.id, comeMsg)}</div>`).join('')}` : '<p style="margin-top:14px">Everyone has checked in or is on leave.</p>'}</div>`);
+}
 function tell() {
   const ts = myTasks(), ms = unread(), d = $('#dlg'), mine = d.open && $('.mytasks', d), up = $('#upd');
   if ((d.open && !mine) || (up && !up.hidden)) return;
   told = tellKey();
+  if (admin()) return tellTeam();
   if (!ts.length && !ms.length) { if (mine) d.close(); return; }
   const todo = ts.length > 1 ? `You have ${ts.length} tasks to do` : 'You have a task to do';
   pop(ms.length ? 'New message' : todo, `<div class="mytasks">${ms.map((n) => `<div class="row" data-read="${esc(n.id)}"><div><b>${esc(n.title)}</b><p style="white-space:pre-line">${esc(n.body)}</p><p class="small soft">${nm(n.byId)}, ${dt(n.createdAt)} ${tm(n.createdAt)}</p></div></div>`).join('')}${ms.length && ts.length ? `<h2 style="margin-top:18px">${todo}</h2>` : ''}${ts.map(taskRow).join('')}</div>${b('close', 'OK', '', 'main')}`);
@@ -609,12 +652,13 @@ const ACT = {
   go: (id) => { view = id; draw(); scrollTo(0, 0); },
   close: () => { const ids = [...document.querySelectorAll('#dlg .mytasks [data-read]')].map((x) => x.dataset.read); if (ids.length) { keep([...(kept(READ) || []), ...ids].slice(-200), READ); told = tellKey(); } $('#dlg').close(); },
   msg: msgForm,
-  att: (k) => { F.att = k; F.day = ''; F.team = ''; ACT.go('attendance'); },
+  att: (k) => { if ($('#dlg').open) $('#dlg').close(); F.att = k; F.day = ''; F.team = ''; ACT.go('attendance'); },
   teamGo: (id) => { F.team = id; ACT.go('team'); },
   checkIn: async () => { const photo = snap; await run('checkIn', { photo }, 'Checked in'); if (photo && S.attendance.some((a) => a.personId === S.me.id && a.date === S.today)) { snap = ''; pics[S.me.id] = { date: S.today, photo }; draw(); } },
   face: (id) => pop(nm(id), `<img src="${pics[id].photo}" alt="" style="width:100%;max-width:320px;display:block;margin:0 auto;border-radius:16px"><p class="soft" style="margin-top:10px">Photo from ${dt(pics[id].date)}</p>`),
   checkOut: () => ask('Check out for today? You can check out only once a day.', 'Check out', () => change('checkOut', {}, 'Checked out')),
   taskNew: taskForm,
+  projNew: projForm,
   taskDone: async (id) => { const more = $('#dlg').open && $('#dlg .mytasks'); if (await run('taskDone', { id, done: true }, 'Task done') && more) tell(); },
   taskUndo: (id) => run('taskDone', { id, done: false }, 'Task opened again'),
   taskDelete: (id) => ask('Delete this task?', 'Delete task', () => change('taskDelete', { id }, 'Task deleted')),
@@ -629,7 +673,7 @@ const ACT = {
   account: () => pop(esc(S.me.name), `<p class="soft">${S.me.code ? esc(S.me.code) + ', ' : ''}${esc(S.me.designation || ROLE[S.me.role])}</p><div class="acts" style="margin-top:16px">${b('refresh', 'Refresh data')}${b('pin', 'Change PIN')}${admin() ? b('personEdit', 'Edit my details', S.me.id) : ''}${b('logout', 'Log out')}</div>`),
   refresh: async () => { picsFor = ''; if (await run('boot', {}, 'Up to date')) tellAgain(); },
   pin: () => form('Change PIN', inp('oldPin', 'Current PIN', '', 'type="password" inputmode="numeric" maxlength="6" autocomplete="current-password"') + inp('newPin', 'New PIN (4 to 6 digits)', '', 'type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"'), 'Change PIN', async (d) => { const r = await call('pinChange', d); store.set(r.token); S = r.boot; keep(S); $('#dlg').close(); draw(); toast('PIN changed'); }),
-  logout: async () => { try { await call('logout'); } catch {} store.set(''); S = null; snap = ''; pics = {}; picsFor = ''; rep = null; names = null; view = 'today'; $('#dlg').close(); login(); },
+  logout: async () => { try { await call('logout'); } catch {} store.set(''); S = null; snap = ''; pics = {}; picsFor = ''; rep = null; proj = null; names = null; view = 'today'; $('#dlg').close(); login(); },
   csv: () => {
     if (!rep) return;
     saveCsv(`report-${rep.from}-to-${rep.to}`, [[...(admin() ? ['DME code'] : []), 'Name', 'Manager', 'Days present', 'Days on leave', 'Tasks done', 'Tasks late'], ...LISTS.rows().map((r) => [...(admin() ? [r.code] : []), r.name, S.names[r.managerId], r.days, r.leave, r.tasks, r.late])]);
@@ -651,13 +695,13 @@ const ACT = {
 document.addEventListener('click', (e) => { const x = e.target.closest('[data-act]'); if (x) ACT[x.dataset.act](x.dataset.id); });
 document.addEventListener('change', (e) => {
   const t = e.target;
-  if (t.dataset.f) { F[t.dataset.f] = t.value; draw(); $(`[data-f="${t.dataset.f}"]`)?.focus(); }
+  if (t.dataset.f) { F[t.dataset.f] = t.value; if (t.dataset.f === 'pfrom' && (F.pto || '') < t.value) F.pto = t.value; draw(); $(`[data-f="${t.dataset.f}"]`)?.focus(); }
   if (t.id === 'bsm') { bsm = t.value; $('#who').innerHTML = namePick(); }
   if ('grp' in t.dataset && t.value) document.querySelectorAll('#dlg [name=to]').forEach((c) => { c.checked = t.value === 'all' || (t.value === 'managers' ? c.dataset.role === 'manager' : c.dataset.team === t.value); });
 });
 
 /* ---------- start ---------- */
-async function enter(d) { const r = await call('login', d); store.set(r.token); S = r.boot; keep(S); rep = null; view = 'today'; Object.assign(F, { who: '', team: '', att: '', tasks: 'Open', day: '', from: '', to: '' }); draw(); tellAgain(); }
+async function enter(d) { const r = await call('login', d); store.set(r.token); S = r.boot; keep(S); rep = null; view = 'today'; Object.assign(F, { who: '', team: '', att: '', tasks: 'Open', day: '', from: '', to: '', pfrom: '', pto: '' }); draw(); tellAgain(); }
 function namePick() {
   if (role === 'admin') return '';
   if (!names) return `<label>Your name<select disabled><option>Loading names…</option></select></label>`;
@@ -697,13 +741,13 @@ async function renew() {
   S = r;
   keep(S);
   if (!was || same(was) !== same(r)) draw();
-  if (told !== tellKey()) tell();
+  if (told !== tellKey() || $('#dlg').open && $('#dlg .mytasks')) tell();
 }
 if (store.get()) {
   // Same clock as the server: India time.
   const today = new Date(Date.now() + 19800000).toISOString().slice(0, 10), old = kept();
   try {
-    if (old && old.today <= today && old.today.slice(0, 7) === today.slice(0, 7)) { S = old; S.today = today; draw(); tell(); }
+    if (old && old.today <= today && old.today.slice(0, 7) === today.slice(0, 7)) { S = old; S.projections ||= []; S.today = today; draw(); if (!admin()) tell(); }
   } catch { S = null; keep(null); }
   if (!S) $('#root').innerHTML = `<main>${none('Loading…')}</main>`;
   renew().catch((e) => { if (!store.get()) return; if (S) toast('No connection. Showing the last saved data.'); else login(e.message); });
@@ -714,7 +758,8 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { away = Date.now(); return; }
   if (!S || !away || Date.now() - away < 120000 || $('#dlg').open) return;
   picsFor = '';
-  tellAgain();
+  told = '';
+  if (!admin()) tell();
   renew().catch(() => {});
 });
 </script>
