@@ -466,35 +466,55 @@ const starCards = (d, seg) => `<div class="stars">${seg === 'more' ? d.stars.fil
 const starLine = () => S.month.till ? `<div class="head" style="margin-bottom:10px"><div><h2>Stars of ${monthLabel(S.month.month)}</h2><p class="small soft">${dataLine(S.month)}</p></div>${b('go', 'All stars', 'star', 'sm')}</div>` + starCards(S.month, 'perf') : '';
 const rankChips = (r, d, keys) => `<div class="chips">${keys.filter((k) => r.ranks[k]).map((k) => tag(`${LABEL[k]}: ${r.ranks[k]} of ${d.size[k]}`, r.ranks[k] === 1 ? 'warn' : r.ranks[k] <= 5 ? 'ok' : 'tint')).join('') || none('No figures yet.')}</div>`;
 
-/* ---------- daily projection ---------- */
+/* ---------- morning projection, evening achievement ---------- */
 const PROJ = { do: 'DO', di: 'Total DI', dealer: 'Dealer activation', ntb: 'NTB DO', irf: 'IRF', cross: 'Cross-sell', cs1499: '1499 CS', lms: 'LMS connect' };
-const projKeys = Object.keys(PROJ);
-const projSum = (rows) => projKeys.reduce((o, k) => { o[k] = rows.reduce((n, r) => n + r[k], 0); return o; }, {});
+const projKeys = Object.keys(PROJ), PKIND = { p: 'Projection', a: 'Achievement', t: 'Target vs Achievement' };
+const projSum = (rows) => rows.length ? projKeys.reduce((o, k) => { o[k] = rows.reduce((n, r) => n + r[k], 0); return o; }, {}) : null;
+const projPct = (p, a, k) => p && a && p[k] ? Math.round(a[k] * 100 / p[k]) + '%' : '';
 let proj = null;
-const projTable = (first, lines) => `<div class="wrap"><table class="cards"><thead><tr><th>${first}</th>${projKeys.map((k) => `<th class="r">${PROJ[k]}</th>`).join('')}</tr></thead><tbody>${lines.map(([name, r]) => `<tr><td data-l="${first}">${name}</td>${projKeys.map((k) => `<td class="r num" data-l="${PROJ[k]}">${r ? r[k] : '-'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
-function projForm(date) {
-  const fill = (d) => { const r = S.projections.find((x) => x.date === d); projKeys.forEach((k) => { $(`#dlg [name=${k}]`).value = r ? r[k] : ''; }); };
-  form('Projection', inp('date', 'Date', date || S.today, `type="date" min="${plus(S.today, -7)}" max="${S.today}"`) + `<div class="pair">${projKeys.map((k) => inp(k, PROJ[k], '', 'inputmode="numeric" maxlength="5" placeholder="0"')).join('')}</div>`, 'Save', (d) => change('projSave', d, 'Projection saved'));
-  fill(date || S.today);
-  $('#dlg [name=date]').onchange = (e) => fill(e.target.value);
+/** lines: [name, projection, achievement]; kind p or a shows that one, t shows both. */
+const projTable = (first, lines, kind) => `<div class="wrap"><table class="cards"><thead><tr><th>${first}</th>${projKeys.map((k) => `<th class="r">${PROJ[k]}</th>`).join('')}</tr></thead><tbody>${lines.map(([name, p, a]) => `<tr><td data-l="${first}">${name}</td>${projKeys.map((k) => { const v = (r) => r ? r[k] : '-', c = projPct(p, a, k); return `<td class="r num" data-l="${PROJ[k]}">${kind === 't' ? `<span>${v(a)} / ${v(p)}${c ? ` <span class="small soft">${c}</span>` : ''}</span>` : v(kind === 'a' ? a : p)}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
+function projForm(id) {
+  const [kind, pid, date] = id.split(':'), own = pid === S.me.id, r = !own && proj && proj.rows ? (kind === 'a' ? proj.ach : proj.rows).find((x) => x.personId === pid && x.date === date) : null;
+  form(`${PKIND[kind]}, ${own ? '' : nm(pid) + ', '}${dt(date)}`, (own ? '<p class="soft">Check the numbers first. After Save only the admin can change them.</p>' : '') + `<div class="pair">${projKeys.map((k) => inp(k, PROJ[k], r ? r[k] : '', 'inputmode="numeric" maxlength="5" placeholder="0"')).join('')}</div>`, 'Save', (d) => { proj = null; return change('projSave', { ...d, kind, personId: pid, date }, PKIND[kind] + ' saved'); });
 }
 function projMine() {
-  const ps = [...S.projections].sort(byNew('date')), now = ps.find((x) => x.date === S.today), month = ps.filter((x) => x.date.slice(0, 7) === S.today.slice(0, 7));
-  return head('Projection', b('projNew', now ? 'Change today’s numbers' : 'Add today’s numbers', S.today, 'main'), dt(S.today)) +
-    `<section class="panel"><h2>My numbers</h2>${ps.length ? projTable('Date', [[`<b>Total ${monthLabel(S.today.slice(0, 7))}</b>`, projSum(month)], ...ps.map((r) => [r.date >= plus(S.today, -7) ? `<button class="link" data-act="projNew" data-id="${r.date}">${dt(r.date)}</button>` : dt(r.date), r])]) : none('Nothing added yet.')}<p class="small soft" style="margin-top:12px">Tap a date to change it. You can fill or change the last 7 days.</p></section>`;
+  const P = S.projections, A = S.achievements, on = (l, d) => l.find((x) => x.date === d), p = on(P, S.today), a = on(A, S.today), add = (k, main) => b('projNew', `Add today’s ${PKIND[k].toLowerCase()}`, `${k}:${S.me.id}:${S.today}`, main ? 'main' : '');
+  const days = [...new Set([...P, ...A].map((x) => x.date))].sort().reverse(), month = (l) => projSum(l.filter((x) => x.date.slice(0, 7) === S.today.slice(0, 7)));
+  return head('Projection', (!p && !a ? add('p', true) : '') + (a ? '' : add('a', p)), dt(S.today)) +
+    `<section class="panel"><h2>Today</h2>${p || a ? `<div class="wrap"><table><thead><tr><th></th><th class="r">Projection</th><th class="r">Achievement</th><th class="r">%</th></tr></thead><tbody>${projKeys.map((k) => `<tr><td>${PROJ[k]}</td><td class="r num">${p ? p[k] : '-'}</td><td class="r num">${a ? a[k] : '-'}</td><td class="r num">${projPct(p, a, k) || '-'}</td></tr>`).join('')}</tbody></table></div>` : none('Nothing added yet.')}<p class="small soft" style="margin-top:12px">Morning: projection. End of the day: achievement. Each is saved once a day; after that only the admin can change it.</p></section>` +
+    (days.length ? `<section class="panel"><h2>All days</h2><p class="small soft" style="margin-bottom:8px">Achievement / Projection</p>${projTable('Date', [[`<b>Total ${monthLabel(S.today.slice(0, 7))}</b>`, month(P), month(A)], ...days.map((d) => [dt(d), on(P, d), on(A, d)])], 't')}</section>` : '');
 }
+/** The FTCs on the page: the active ones, and those who left but have numbers in these days. */
+const projPeople = () => S.people.filter((p) => p.role === 'staff' && inTeam(p.id) && (p.active || [...proj.rows, ...proj.ach].some((r) => r.personId === p.id)));
+const projTeams = (ps) => managers().map((m) => [m, ps.filter((p) => p.managerId === m.id)]).filter((x) => x[1].length);
+const projOf = (l, ps, day) => projSum(l.filter((r) => (!day || r.date === day) && ps.some((p) => p.id === r.personId)));
 function projTeam() {
-  const from = F.pfrom || S.today, to = F.pto || from, key = store.get() + from + to, got = proj && proj.key === key;
+  const from = F.pfrom || S.today, to = F.pto || from, key = store.get() + from + to, got = proj && proj.key === key, kind = F.pseg || 'p', one = from === to;
   if (!got || Date.now() - proj.at > 60000) {
-    const mine = proj = { key, at: Date.now(), rows: got ? proj.rows : null };
-    call('projections', { from, to }).then((r) => { mine.rows = r.rows; if (S && proj === mine && view === 'proj') draw(); }).catch((e) => { if (proj === mine) proj = null; if (S && view === 'proj') toast(e.message); });
+    const mine = proj = { key, at: Date.now(), rows: got ? proj.rows : null, ach: got ? proj.ach : null };
+    call('projections', { from, to }).then((r) => { mine.rows = r.rows; mine.ach = r.ach; if (S && proj === mine && view === 'proj') draw(); }).catch((e) => { if (proj === mine) proj = null; if (S && view === 'proj') toast(e.message); });
   }
-  const rows = proj.rows, ps = workers().filter((p) => p.role === 'staff' && inTeam(p.id)), of = (p) => rows.filter((r) => r.personId === p.id);
-  const filled = rows ? ps.filter((p) => of(p).length) : [], left = rows ? ps.filter((p) => !of(p).length) : [];
-  const ask = `आजचे Projection अजून भरलेले नाही. कृपया ॲपमध्ये भरा:\nhttps://sanketraigadwarrior-code.github.io/`;
-  return head('Projection', '', from === to ? dt(from) : dt(from) + ' to ' + dt(to)) + `<section class="panel"><div class="filters"><input type="date" data-f="pfrom" aria-label="From date" max="${S.today}" value="${from}"><input type="date" data-f="pto" aria-label="To date" min="${from}" max="${S.today}" value="${to}">${teamPick()}</div>
-    ${!rows ? none('Loading…') : filled.length ? projTable('Name', [[`<b>Total, ${filled.length} FTC</b>`, projSum(filled.flatMap(of))], ...filled.map((p) => [esc(p.name), projSum(of(p))])]) : none('Nobody has filled it yet.')}</section>` +
-    (left.length ? `<section class="panel"><h2>Not filled: ${left.length}</h2>${left.map((p) => `<div class="row"><div><b>${esc(p.name)}</b>${admin() ? `<p class="small soft">${nm(p.managerId)}</p>` : ''}</div>${from === S.today ? wa(p.id, ask) : ''}</div>`).join('')}</section>` : '');
+  const ready = !!proj.rows, ps = ready ? projPeople() : [], line = (name, list) => [name, projOf(proj.rows, list), projOf(proj.ach, list)];
+  const has = (p) => { const [, x, y] = line('', [p]); return kind === 'p' ? x : kind === 'a' ? y : x || y; }, filled = ps.filter(has), left = kind === 't' ? [] : ps.filter((p) => p.active && !has(p));
+  const edit = admin() && one && kind !== 't', id = (p) => `${kind}:${p.id}:${from}`, what = kind === 'a' ? 'Achievement' : 'Projection';
+  const ask = `आजचे ${what} अजून भरलेले नाही. कृपया ॲपमध्ये भरा:\nhttps://sanketraigadwarrior-code.github.io/`;
+  const note = `<p class="small soft" style="margin-bottom:8px">${kind === 't' ? 'Achievement / Projection' : edit ? 'Tap a name to change the numbers.' : ''}</p>`;
+  return head('Projection', admin() && ready ? b('projCsv', 'Download Excel (CSV)') : '', one ? dt(from) : dt(from) + ' to ' + dt(to)) + segs('pseg', Object.entries(PKIND), kind) +
+    `<section class="panel"><div class="filters"><input type="date" data-f="pfrom" aria-label="From date" max="${S.today}" value="${from}"><input type="date" data-f="pto" aria-label="To date" min="${from}" max="${S.today}" value="${to}">${teamPick()}</div>
+    ${!ready ? none('Loading…') : filled.length ? note + projTable('Name', [line(`<b>Total, ${filled.length} FTC</b>`, ps), ...filled.map((p) => line(edit ? `<button class="link" data-act="projNew" data-id="${id(p)}">${esc(p.name)}</button>` : esc(p.name), [p]))], kind) : none('Nobody has filled it yet.')}</section>` +
+    (admin() && !F.team && filled.length ? `<section class="panel"><h2>Team by team</h2>${projTable('Team', projTeams(ps).map(([m, list]) => line(esc(teamName(m.name)), list)), kind)}</section>` : '') +
+    (left.length ? `<section class="panel"><h2>Not filled: ${left.length}</h2>${left.map((p) => `<div class="row"><div><b>${esc(p.name)}</b>${admin() ? `<p class="small soft">${nm(p.managerId)}</p>` : ''}</div><div class="acts">${edit ? b('projNew', 'Add', id(p), 'sm') : ''}${one && from === S.today ? wa(p.id, ask) : ''}</div></div>`).join('')}</section>` : '');
+}
+/** Every FTC, day by day, with a total for each team and for all. Empty = not filled. */
+function projCsv() {
+  if (!proj || !proj.rows) return;
+  const from = F.pfrom || S.today, to = F.pto || from, teams = projTeams(projPeople()), out = [['Date', 'Team', 'BSM', 'FTC', ...projKeys.flatMap((k) => [PROJ[k] + ' Projection', PROJ[k] + ' Achievement', PROJ[k] + ' %'])]];
+  const add = (label, team, bsmName, name, ps, day) => { const p = projOf(proj.rows, ps, day), a = projOf(proj.ach, ps, day); out.push([label, team, bsmName, name, ...projKeys.flatMap((k) => [p ? p[k] : '', a ? a[k] : '', projPct(p, a, k)])]); };
+  const block = (label, day, people) => { teams.forEach(([m, ps]) => { if (people) ps.forEach((p) => add(label, teamName(m.name), m.name, p.name, [p], day)); add(label, teamName(m.name), m.name, 'TEAM TOTAL', ps, day); }); if (teams.length > 1) add(label, 'ALL TEAMS', '', 'TOTAL', teams.flatMap((x) => x[1]), day); };
+  for (let d = from; d <= to; d = plus(d, 1)) if (from === to || [...proj.rows, ...proj.ach].some((r) => r.date === d)) block(d, d, true);
+  if (from !== to) block(from + ' to ' + to, '', false);
+  saveCsv(`projection-achievement-${from}${from === to ? '' : '-to-' + to}`, out);
 }
 
 Object.assign(VIEWS, {
@@ -659,6 +679,7 @@ const ACT = {
   checkOut: () => ask('Check out for today? You can check out only once a day.', 'Check out', () => change('checkOut', {}, 'Checked out')),
   taskNew: taskForm,
   projNew: projForm,
+  projCsv,
   taskDone: async (id) => { const more = $('#dlg').open && $('#dlg .mytasks'); if (await run('taskDone', { id, done: true }, 'Task done') && more) tell(); },
   taskUndo: (id) => run('taskDone', { id, done: false }, 'Task opened again'),
   taskDelete: (id) => ask('Delete this task?', 'Delete task', () => change('taskDelete', { id }, 'Task deleted')),
@@ -701,7 +722,7 @@ document.addEventListener('change', (e) => {
 });
 
 /* ---------- start ---------- */
-async function enter(d) { const r = await call('login', d); store.set(r.token); S = r.boot; keep(S); rep = null; view = 'today'; Object.assign(F, { who: '', team: '', att: '', tasks: 'Open', day: '', from: '', to: '', pfrom: '', pto: '' }); draw(); tellAgain(); }
+async function enter(d) { const r = await call('login', d); store.set(r.token); S = r.boot; keep(S); rep = null; view = 'today'; Object.assign(F, { who: '', team: '', att: '', tasks: 'Open', day: '', from: '', to: '', pfrom: '', pto: '', pseg: '' }); draw(); tellAgain(); }
 function namePick() {
   if (role === 'admin') return '';
   if (!names) return `<label>Your name<select disabled><option>Loading names…</option></select></label>`;
@@ -747,7 +768,7 @@ if (store.get()) {
   // Same clock as the server: India time.
   const today = new Date(Date.now() + 19800000).toISOString().slice(0, 10), old = kept();
   try {
-    if (old && old.today <= today && old.today.slice(0, 7) === today.slice(0, 7)) { S = old; S.projections ||= []; S.today = today; draw(); if (!admin()) tell(); }
+    if (old && old.today <= today && old.today.slice(0, 7) === today.slice(0, 7)) { S = old; S.projections ||= []; S.achievements ||= []; S.today = today; draw(); if (!admin()) tell(); }
   } catch { S = null; keep(null); }
   if (!S) $('#root').innerHTML = `<main>${none('Loading…')}</main>`;
   renew().catch((e) => { if (!store.get()) return; if (S) toast('No connection. Showing the last saved data.'); else login(e.message); });
