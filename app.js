@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '713c6359e7';
+const VERSION = '83b1568d8c';
 const newest = async () => (await (await fetch('version.json?' + Date.now(), { cache: 'no-store' })).json()).v;
 /* A newer version is on the server: the login page marks its Update button, inside the CRM a page asks for it. */
 async function checkVersion() {
