@@ -111,6 +111,7 @@ dialog::backdrop{background:#0b1f4799}
 .tm{display:flex;gap:12px;align-items:center} .crest{flex:none;border-radius:50%;background:#fff} #who{display:grid;gap:14px} .swap{border:0;background:none;padding:0;justify-self:start;color:var(--blue);font-weight:600;font-size:14px}
 .cam{position:relative;flex:none;width:124px;height:148px;border-radius:16px;overflow:hidden;display:grid;place-items:center;align-content:center;gap:6px;background:#e9f0fe;border:2px dashed #7fa3ea;color:var(--blue);font-weight:600;font-size:14px;text-align:center;cursor:pointer} .cam.on{border:2px solid var(--blue);cursor:default} label.cam.on{cursor:pointer} .cam img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover} .cam i{position:absolute;left:0;right:0;bottom:0;padding:5px;background:rgba(10,42,110,.82);color:#fff;font:600 12px/1.3 inherit;font-style:normal} .chk{display:flex;gap:18px;align-items:center} .chk>div{flex:1;min-width:0} .chk .btn{margin-top:12px} .face{position:relative;flex:none;border:0;padding:0;background:none} .face>img{display:block;border-radius:12px;object-fit:cover} .face .crest{position:absolute;right:-6px;bottom:-6px;border-radius:50%;border:2px solid #fff}
 .pr{flex-wrap:wrap} .pr>div:first-child{flex:1 1 200px} .num{font-weight:600;font-variant-numeric:tabular-nums}
+.wait::before{content:"";position:fixed;z-index:30;top:0;left:0;width:35%;height:3px;background:var(--saffron);animation:wait 1.1s ease-in-out infinite} @keyframes wait{from{transform:translateX(-100%)}to{transform:translateX(300%)}}
 .btn.wa{color:#0b7a3e;border-color:#9ad8b6}
 .stars{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:14px;margin-bottom:18px} .star{background:linear-gradient(165deg,#fff6df,#fff 60%);border:1px solid #f0d590;border-radius:12px;padding:16px} .star>b{display:block;color:var(--warn);margin-bottom:10px} .star .tm+.tm{margin-top:10px} .run{margin:14px 0 10px;padding-top:10px;border-top:1px dashed #e3c676;color:var(--warn);font-weight:600;font-size:14px} .star h2{line-height:1.3} .chips{display:flex;flex-wrap:wrap;gap:8px} .seg.four{grid-template-columns:repeat(auto-fit,minmax(130px,1fr));max-width:640px}
 .demo{margin-top:20px;border-top:1px solid var(--line);padding-top:16px}
@@ -167,13 +168,21 @@ function send(req) {
 }
 const store = {
   get: () => { try { return localStorage.getItem(KEY) || store.t; } catch { return store.t; } },
-  set: (t) => { store.t = t; try { t ? localStorage.setItem(KEY, t) : localStorage.removeItem(KEY); } catch {} },
+  set: (t) => { store.t = t; if (!t) keep(null); try { t ? localStorage.setItem(KEY, t) : localStorage.removeItem(KEY); } catch {} },
   t: '',
 };
+/** The last data stays on this phone until log out, so the CRM opens at once; the newest comes right after. */
+const LAST = 'srw-crm-last-1', NAMES = 'srw-crm-names';
+const keep = (v, k = LAST) => { try { v ? localStorage.setItem(k, JSON.stringify(v)) : localStorage.removeItem(k); } catch { try { localStorage.removeItem(k); } catch {} } };
+const kept = (k = LAST) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+let waiting = 0, changes = 0;
+const wait = (n) => { waiting += n; document.body.classList.toggle('wait', waiting > 0); };
 async function call(action, data) {
   let r;
+  wait(1);
   try { r = await send({ action, data, token: store.get() }); }
   catch { throw new Error('No connection. Check the internet and try again.'); }
+  finally { wait(-1); }
   if (r.ok) return r.data;
   if (r.auth) { store.set(''); S = null; $('#dlg').close(); login(r.error); }
   throw new Error(r.error);
@@ -184,7 +193,10 @@ async function change(action, data, done) {
   busy = true;
   document.body.style.cursor = 'progress';
   try {
+    changes++;
     S = await call(action, data);
+    changes++;
+    keep(S);
     $('#dlg').close();
     draw();
     if (done) toast(done);
@@ -257,7 +269,7 @@ function draw() {
 }
 const head = (title, acts = '', sub = '') => `<div class="head"><div><h1>${title}</h1>${sub ? `<p class="soft">${sub}</p>` : ''}</div><div class="acts">${acts}</div></div>`;
 const b = (act, label, id = '', cls = '') => `<button class="btn ${cls}" data-act="${act}" data-id="${esc(id)}">${label}</button>`;
-const teamPick = (key = 'team') => admin() ? `<select data-f="${key}" aria-label="Team"><option value="">All teams</option>${managers().map((m) => opt(m.id, m.name + '’s team', F[key])).join('')}</select>` : '';
+const teamPick = (key = 'team', extra = '') => admin() ? `<select data-f="${key}" aria-label="Team"><option value="">All teams</option>${extra}${managers().map((m) => opt(m.id, m.name + '’s team', F[key])).join('')}</select>` : '';
 const segs = (key, list, now) => `<div class="seg four" role="group" aria-label="Section">${list.map(([k, l]) => `<button data-act="seg" data-id="${key}:${k}" aria-pressed="${k === now}">${l}</button>`).join('')}</div>`;
 const inTeam = (personId) => { const p = person(personId); return !admin() || !F.team || (p && teamOf(p) === F.team); };
 
@@ -268,7 +280,7 @@ function loadPics() {
   if (picsFor === t) return;
   if (picsFor) pics = {};
   picsFor = t;
-  call('photos').then((r) => { if (S && store.get() === t) { pics = r; draw(); } }).catch(() => {});
+  call('photos').then((r) => { if (S && store.get() === t) { pics = r; if (Object.keys(r).length) draw(); } }).catch(() => {});
 }
 const face = (id, manager, n) => pics[id] ? `<span class="face"><img src="${pics[id].photo}" width="${n}" height="${n}" alt="">${manager ? crest(manager, Math.round(n / 2)) : ''}</span>` : manager ? crest(manager, n) : '';
 // The camera input stays outside the page parts that are drawn again: iPhones lose the photo otherwise.
@@ -339,14 +351,14 @@ const VIEWS = {
         <td class="r num" data-l="Late tasks">${ts.filter((x) => x.due < S.today).length}</td></tr>`;
     };
     const lines = admin() ? managers().filter((m) => m.active).map((m) => line(m.name, m.id, w.filter((x) => teamOf(x) === m.id))) : w.map((x) => line(x.name, '', [x]));
-    return top + (admin() ? '' : checkCard()) + starLine() + roll + wait + `<section class="panel"><h2>${admin() ? 'Team by team' : 'My team'}</h2><div class="wrap"><table class="cards"><thead><tr><th>${admin() ? 'Team' : 'Name'}</th><th class="r">Came in</th><th class="r">On leave</th><th class="r">Open tasks</th><th class="r">Late tasks</th></tr></thead><tbody>${lines.join('')}</tbody></table></div></section>` + note;
+    return top + (admin() ? msgPanel() : checkCard()) + starLine() + roll + wait + `<section class="panel"><h2>${admin() ? 'Team by team' : 'My team'}</h2><div class="wrap"><table class="cards"><thead><tr><th>${admin() ? 'Team' : 'Name'}</th><th class="r">Came in</th><th class="r">On leave</th><th class="r">Open tasks</th><th class="r">Late tasks</th></tr></thead><tbody>${lines.join('')}</tbody></table></div></section>` + note;
   },
 
   tasks() {
-    const all = S.tasks.filter((t) => t.status === F.tasks && inTeam(t.assigneeId)), isFtc = (t) => person(t.assigneeId)?.role === 'staff', kind = F.kind || 'ftc';
-    const kinds = boss() ? segs('kind', [['bsm', `${admin() ? 'Manager tasks' : 'My tasks'} (${all.filter((t) => !isFtc(t)).length})`], ['ftc', `FTC tasks (${all.filter(isFtc).length})`]], kind) : '';
+    const all = S.tasks.filter((t) => t.status === F.tasks && (!admin() || !F.who || (F.who === 'bsm' ? person(t.assigneeId)?.role === 'manager' : teamOf(person(t.assigneeId) || {}) === F.who))), isFtc = (t) => person(t.assigneeId)?.role === 'staff', kind = F.who === 'bsm' ? 'bsm' : F.kind || 'ftc';
+    const kinds = boss() && F.who !== 'bsm' ? segs('kind', [['bsm', `${admin() ? 'Manager tasks' : 'My tasks'} (${all.filter((t) => !isFtc(t)).length})`], ['ftc', `FTC tasks (${all.filter(isFtc).length})`]], kind) : '';
     const ts = all.filter((t) => !boss() || isFtc(t) === (kind === 'ftc')).sort(F.tasks === 'Open' ? (x, y) => x.due.localeCompare(y.due) : byNew('doneAt'));
-    return head('Tasks', boss() ? b('taskNew', 'Give a task', '', 'main') : '') + `<section class="panel"><div class="filters"><select data-f="tasks" aria-label="Show">${opt('Open', 'Open tasks', F.tasks)}${opt('Done', 'Done tasks', F.tasks)}</select>${teamPick()}</div>${kinds}
+    return head('Tasks', boss() ? b('taskNew', 'Give a task', '', 'main') : '') + `<section class="panel"><div class="filters"><select data-f="tasks" aria-label="Show">${opt('Open', 'Open tasks', F.tasks)}${opt('Done', 'Done tasks', F.tasks)}</select>${teamPick('who', opt('bsm', 'All BSM', F.who))}</div>${kinds}
       ${ts.slice(0, 200).map(taskRow).join('') || none(F.tasks === 'Open' ? 'No open tasks.' : 'No finished tasks yet.')}${ts.length > 200 ? none('Showing the first 200.') : ''}</section>`;
   },
 
@@ -394,7 +406,7 @@ const VIEWS = {
   },
 
   notices() {
-    return head('Notices', boss() ? b('noticeNew', 'Write a notice', '', 'main') : '') + ([...S.notices].sort(byNew('createdAt')).map((n) => `<section class="panel"><div class="row"><div><h2>${esc(n.title)}</h2><p class="small soft">${nm(n.byId)}, ${dt(n.createdAt)}, ${n.teamId ? 'one team' : 'everyone'}</p></div>${admin() || n.byId === S.me.id ? b('noticeDelete', 'Delete', n.id, 'sm bad') : ''}</div><p style="white-space:pre-line">${esc(n.body)}</p></section>`).join('') || `<section class="panel">${none('No notices yet.')}</section>`);
+    return head('Notices', boss() ? b('noticeNew', 'Write a notice', '', 'main') : '') + msgPanel() + ([...S.notices].sort(byNew('createdAt')).map((n) => `<section class="panel"><div class="row"><div><h2>${esc(n.title)}</h2><p class="small soft">${nm(n.byId)}, ${dt(n.createdAt)}, ${n.teamId === 'bsm' ? 'all BSM' : n.teamId ? 'one team' : 'everyone'}</p></div>${admin() || n.byId === S.me.id ? b('noticeDelete', 'Delete', n.id, 'sm bad') : ''}</div><p style="white-space:pre-line">${esc(n.body)}</p></section>`).join('') || `<section class="panel">${none('No notices yet.')}</section>`);
   },
 };
 
@@ -533,14 +545,42 @@ function bind(f, onSave) {
 }
 const inp = (name, label, val = '', extra = '') => `<label>${label}<input name="${name}" value="${esc(val)}" ${extra}></label>`;
 function taskForm() {
-  const ps = workers();
+  const ps = workers(), bsms = admin() && view === 'tasks' && F.who === 'bsm';
   form('Give a task', inp('title', 'Task', '', 'maxlength="120"') + `<label>Details<textarea name="detail" maxlength="500"></textarea></label>` + inp('due', 'Due date', S.today, `type="date" min="${S.today}"`) +
-    `<div><label for="grp">Give to</label><select id="grp" data-grp style="margin:5px 0 8px"><option value="">Choose people below</option><option value="all">Everyone${admin() ? '' : ' in my team'}</option>${admin() ? '<option value="managers">All managers</option>' + managers().filter((m) => m.active).map((m) => `<option value="${m.id}">${esc(m.name)}’s team</option>`).join('') : ''}</select>
+    `<div><label for="grp">Give to</label><select id="grp" data-grp style="margin:5px 0 8px"><option value="">Choose people below</option><option value="all">Everyone${admin() ? '' : ' in my team'}</option>${admin() ? '<option value="managers">All BSM</option>' + managers().filter((m) => m.active).map((m) => `<option value="${m.id}">${esc(m.name)}’s team</option>`).join('') : ''}</select>
     ${['manager', 'staff'].map((role) => [role, ps.filter((p) => p.role === role)]).filter((x) => x[1].length).map(([role, list]) => `<p class="small soft" style="margin:8px 0 4px">${role === 'staff' ? 'FTCs' : 'Managers (BSM)'}</p><div class="checks">${list.map((p) => `<label><input type="checkbox" name="to" value="${p.id}" data-team="${teamOf(p)}" data-role="${p.role}">${esc(p.name)}</label>`).join('')}</div>`).join('')}</div>`,
     'Give task', async (d, f) => { const to = [...f.querySelectorAll('[name=to]:checked')].map((x) => x.value); if (!(await change('taskAdd', { ...d, to }, to.length > 1 ? `Task given to ${to.length} people` : 'Task given'))) return;
       const send = to.filter((id) => wa(id, ''));
       if (send.length) pop('Tell them on WhatsApp', `<p class="soft">Tap WhatsApp next to a name. The message is ready, you only press send.</p>${send.map((id) => `<div class="row"><b>${nm(id)}</b>${wa(id, taskMsg(d))}</div>`).join('')}`); });
+  if (bsms) { $('#grp').value = 'managers'; document.querySelectorAll('#dlg [name=to]').forEach((c) => { c.checked = c.dataset.role === 'manager'; }); }
 }
+/** New messages and open tasks come first, each time the CRM is opened or refreshed: tasks until they are done, a message until OK is pressed. */
+let told = '';
+const READ = 'srw-crm-read';
+const unread = () => admin() ? [] : S.notices.filter((n) => n.byId !== S.me.id && n.createdAt.slice(0, 10) >= plus(S.today, -7) && !(kept(READ) || []).includes(n.id)).sort(byNew('createdAt'));
+const tellKey = () => [...unread(), ...myTasks()].map((x) => x.id).join();
+function tell() {
+  const ts = myTasks(), ms = unread(), d = $('#dlg'), mine = d.open && $('.mytasks', d), up = $('#upd');
+  if ((d.open && !mine) || (up && !up.hidden)) return;
+  told = tellKey();
+  if (!ts.length && !ms.length) { if (mine) d.close(); return; }
+  const todo = ts.length > 1 ? `You have ${ts.length} tasks to do` : 'You have a task to do';
+  pop(ms.length ? 'New message' : todo, `<div class="mytasks">${ms.map((n) => `<div class="row" data-read="${esc(n.id)}"><div><b>${esc(n.title)}</b><p style="white-space:pre-line">${esc(n.body)}</p><p class="small soft">${nm(n.byId)}, ${dt(n.createdAt)} ${tm(n.createdAt)}</p></div></div>`).join('')}${ms.length && ts.length ? `<h2 style="margin-top:18px">${todo}</h2>` : ''}${ts.map(taskRow).join('')}</div>${b('close', 'OK', '', 'main')}`);
+}
+/** One tap for the admin: all BSMs, one team, or everybody. It pops up in their CRM; WhatsApp opens with the same text ready. */
+const msgPanel = () => admin() ? `<section class="panel"><h2>Send a message</h2><p class="soft" style="margin-bottom:12px">It pops up in their CRM when they open it.</p><div class="acts">${b('msg', 'All BSM', 'bsm', 'main')}${b('msg', 'One team', 'team', 'main')}${b('msg', 'All BSM + FTC', '', 'main')}</div></section>` : '';
+const msgTo = (id) => workers().filter((p) => !id || (id === 'bsm' ? p.role === 'manager' : teamOf(p) === id));
+function msgForm(id) {
+  const ms = managers().filter((m) => m.active);
+  form(id === 'bsm' ? 'Message to all BSM' : id ? 'Message to one team' : 'Message to all BSM + FTC',
+    (id === 'team' ? `<label>Team<select name="teamId">${ms.map((m) => opt(m.id, m.name + '’s team', F.team)).join('')}</select></label>` : `<input type="hidden" name="teamId" value="${id}">`) + '<label>Message<textarea name="body" maxlength="1000"></textarea></label>',
+    'Send to all', async (d) => {
+      if (!(await change('noticeAdd', { ...d, title: 'Message from ' + S.me.name }))) return;
+      const to = msgTo(d.teamId), text = d.body.trim();
+      pop('Message sent', `<p><b>${to.length} people</b> will see it as a pop-up when they open the CRM.</p><h2 style="margin:18px 0 6px">Also on WhatsApp</h2><p class="soft" style="margin-bottom:12px">The message is ready. Choose your WhatsApp group and press send.</p><a class="btn wa" href="https://wa.me/?text=${encodeURIComponent(text + '\n\n' + S.me.name + ', Sanket Raigad Warriors')}" target="_blank" rel="noopener">Send to a WhatsApp group</a><details style="margin-top:16px"><summary>Or one by one</summary>${to.map((p) => `<div class="row"><b>${esc(p.name)}</b>${wa(p.id, text)}</div>`).join('')}</details>`);
+    });
+}
+const tellAgain = () => { told = ''; tell(); };
 function personForm(p = { role: 'staff', active: true }) {
   const isAdmin = p.role === 'admin';
   form(p.id ? 'Edit ' + esc(p.name) : 'Add person', inp('name', 'Full name', p.name, 'maxlength="60"') + `<div class="pair">${inp('mobile', 'Mobile number', p.mobile, 'inputmode="numeric" maxlength="14"')}${inp('designation', 'Designation', p.designation, 'maxlength="60"')}</div>` +
@@ -567,14 +607,15 @@ function saveCsv(name, lines) {
 const run = (a, d, m) => change(a, d, m).catch((e) => toast(e.message));
 const ACT = {
   go: (id) => { view = id; draw(); scrollTo(0, 0); },
-  close: () => $('#dlg').close(),
+  close: () => { const ids = [...document.querySelectorAll('#dlg .mytasks [data-read]')].map((x) => x.dataset.read); if (ids.length) { keep([...(kept(READ) || []), ...ids].slice(-200), READ); told = tellKey(); } $('#dlg').close(); },
+  msg: msgForm,
   att: (k) => { F.att = k; F.day = ''; F.team = ''; ACT.go('attendance'); },
   teamGo: (id) => { F.team = id; ACT.go('team'); },
   checkIn: async () => { const photo = snap; await run('checkIn', { photo }, 'Checked in'); if (photo && S.attendance.some((a) => a.personId === S.me.id && a.date === S.today)) { snap = ''; pics[S.me.id] = { date: S.today, photo }; draw(); } },
   face: (id) => pop(nm(id), `<img src="${pics[id].photo}" alt="" style="width:100%;max-width:320px;display:block;margin:0 auto;border-radius:16px"><p class="soft" style="margin-top:10px">Photo from ${dt(pics[id].date)}</p>`),
   checkOut: () => ask('Check out for today? You can check out only once a day.', 'Check out', () => change('checkOut', {}, 'Checked out')),
   taskNew: taskForm,
-  taskDone: (id) => run('taskDone', { id, done: true }, 'Task done'),
+  taskDone: async (id) => { const more = $('#dlg').open && $('#dlg .mytasks'); if (await run('taskDone', { id, done: true }, 'Task done') && more) tell(); },
   taskUndo: (id) => run('taskDone', { id, done: false }, 'Task opened again'),
   taskDelete: (id) => ask('Delete this task?', 'Delete task', () => change('taskDelete', { id }, 'Task deleted')),
   leaveNew: () => form('Ask for leave', `<div class="pair">${inp('from', 'From', '', `type="date" min="${S.today}"`)}${inp('to', 'To', '', `type="date" min="${S.today}"`)}</div>` + inp('reason', 'Reason', '', 'maxlength="200"'), 'Send request', (d) => change('leaveApply', d, 'Request sent')),
@@ -583,11 +624,11 @@ const ACT = {
   leaveNo: (id) => run('leaveDecide', { id, approve: false }, 'Leave rejected'),
   personNew: () => personForm(),
   personEdit: (id) => personForm(person(id)),
-  noticeNew: () => form('Write a notice', inp('title', 'Title', '', 'maxlength="100"') + '<label>Message<textarea name="body" maxlength="1000"></textarea></label>' + (admin() ? `<label>Who sees it<select name="teamId"><option value="">Everyone</option>${managers().filter((m) => m.active).map((m) => opt(m.id, m.name + '’s team')).join('')}</select></label>` : ''), 'Send notice', (d) => change('noticeAdd', d, 'Notice sent')),
+  noticeNew: () => form('Write a notice', inp('title', 'Title', '', 'maxlength="100"') + '<label>Message<textarea name="body" maxlength="1000"></textarea></label>' + (admin() ? `<label>Who sees it<select name="teamId"><option value="">Everyone</option><option value="bsm">All BSM</option>${managers().filter((m) => m.active).map((m) => opt(m.id, m.name + '’s team')).join('')}</select></label>` : ''), 'Send notice', (d) => change('noticeAdd', d, 'Notice sent')),
   noticeDelete: (id) => ask('Delete this notice for everyone?', 'Delete notice', () => change('noticeDelete', { id }, 'Notice deleted')),
   account: () => pop(esc(S.me.name), `<p class="soft">${S.me.code ? esc(S.me.code) + ', ' : ''}${esc(S.me.designation || ROLE[S.me.role])}</p><div class="acts" style="margin-top:16px">${b('refresh', 'Refresh data')}${b('pin', 'Change PIN')}${admin() ? b('personEdit', 'Edit my details', S.me.id) : ''}${b('logout', 'Log out')}</div>`),
-  refresh: () => { picsFor = ''; return run('boot', {}, 'Up to date'); },
-  pin: () => form('Change PIN', inp('oldPin', 'Current PIN', '', 'type="password" inputmode="numeric" maxlength="6" autocomplete="current-password"') + inp('newPin', 'New PIN (4 to 6 digits)', '', 'type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"'), 'Change PIN', async (d) => { const r = await call('pinChange', d); store.set(r.token); S = r.boot; $('#dlg').close(); draw(); toast('PIN changed'); }),
+  refresh: async () => { picsFor = ''; if (await run('boot', {}, 'Up to date')) tellAgain(); },
+  pin: () => form('Change PIN', inp('oldPin', 'Current PIN', '', 'type="password" inputmode="numeric" maxlength="6" autocomplete="current-password"') + inp('newPin', 'New PIN (4 to 6 digits)', '', 'type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"'), 'Change PIN', async (d) => { const r = await call('pinChange', d); store.set(r.token); S = r.boot; keep(S); $('#dlg').close(); draw(); toast('PIN changed'); }),
   logout: async () => { try { await call('logout'); } catch {} store.set(''); S = null; snap = ''; pics = {}; picsFor = ''; rep = null; names = null; view = 'today'; $('#dlg').close(); login(); },
   csv: () => {
     if (!rep) return;
@@ -616,7 +657,7 @@ document.addEventListener('change', (e) => {
 });
 
 /* ---------- start ---------- */
-async function enter(d) { const r = await call('login', d); store.set(r.token); S = r.boot; rep = null; view = 'today'; Object.assign(F, { team: '', att: '', tasks: 'Open', day: '', from: '', to: '' }); draw(); }
+async function enter(d) { const r = await call('login', d); store.set(r.token); S = r.boot; keep(S); rep = null; view = 'today'; Object.assign(F, { who: '', team: '', att: '', tasks: 'Open', day: '', from: '', to: '' }); draw(); tellAgain(); }
 function namePick() {
   if (role === 'admin') return '';
   if (!names) return `<label>Your name<select disabled><option>Loading names…</option></select></label>`;
@@ -630,15 +671,52 @@ function namePick() {
   return `<label>Your manager (BSM)<select id="bsm"><option value="">Choose your manager</option>${of('manager').map((m) => opt(m.id, m.name, bsm)).join('')}</select></label>` + of('manager').filter((m) => m.id === bsm && TEAMS[first(m.name)]).map((m) => `<div class="tm">${crest(m.name, 72)}<b>${esc(teamName(m.name))}</b></div>`).join('') + pick(of('staff').filter((p) => p.managerId === bsm), !bsm) + swap;
 }
 function login(msg = '') {
-  if (!names) call('names').catch((e) => ({ error: e.message })).then((r) => { names = r; if ($('#who')) $('#who').innerHTML = namePick(); });
+  if (!names) {
+    const was = kept(NAMES);
+    names = was;
+    call('names').then((r) => { keep(r, NAMES); return r; }, (e) => was || { error: e.message }).then((r) => {
+      if (JSON.stringify(r) === JSON.stringify(was) || S) return;
+      const id = $('#who [name=id]')?.value;
+      names = r;
+      if ($('#who')) $('#who').innerHTML = namePick();
+      if (id && $('#who [name=id]')) $('#who [name=id]').value = id;
+    });
+  }
   $('#root').innerHTML = `<div class="login"><div>${brand()}<div class="seg" role="group" aria-label="Log in as">${[['admin', 'Admin'], ['manager', 'Manager'], ['staff', 'FTC']].map(([k, l]) => `<button data-act="role" data-id="${k}" aria-pressed="${k === role}">${l}</button>`).join('')}</div>
     <form novalidate><div id="who" ${role === 'admin' ? 'hidden' : ''}>${namePick()}</div>${inp('pin', 'PIN', '', 'type="password" inputmode="numeric" maxlength="6" autocomplete="off"')}
     <p class="err" role="alert" ${msg ? '' : 'hidden'}>${esc(msg)}</p><button class="btn main">Log in</button></form><p class="small soft" style="margin-top:14px">${role === 'admin' ? '' : 'Forgot your PIN? Ask the admin for a new one.'}</p>
     ${window.DEMO ? `<div class="demo"><p class="soft" style="margin-bottom:8px">Demo on this computer. Open as:</p><div class="acts">${DEMO.logins.map(([l], i) => b('demo', l, i, 'sm')).join('')}</div></div>` : ''}<div class="upbox"><p>New version ready</p><button type="button" class="btn" id="upnow">Update app</button></div></div></div>`;
   bind($('.login form'), (d) => enter({ ...d, role }));
 }
-if (store.get()) { $('#root').innerHTML = `<main>${none('Loading…')}</main>`; call('boot').then((r) => { S = r; draw(); }).catch((e) => { if (store.get()) login(e.message); }); }
-else login();
+/** Asks for the newest data. An answer that is older than a change made here is dropped. */
+async function renew() {
+  const t = store.get(), n = changes, same = (x) => JSON.stringify({ ...x, now: 0 });
+  const r = await call('boot');
+  if (n !== changes || busy || store.get() !== t) return;
+  const was = S;
+  S = r;
+  keep(S);
+  if (!was || same(was) !== same(r)) draw();
+  if (told !== tellKey()) tell();
+}
+if (store.get()) {
+  // Same clock as the server: India time.
+  const today = new Date(Date.now() + 19800000).toISOString().slice(0, 10), old = kept();
+  try {
+    if (old && old.today <= today && old.today.slice(0, 7) === today.slice(0, 7)) { S = old; S.today = today; draw(); tell(); }
+  } catch { S = null; keep(null); }
+  if (!S) $('#root').innerHTML = `<main>${none('Loading…')}</main>`;
+  renew().catch((e) => { if (!store.get()) return; if (S) toast('No connection. Showing the last saved data.'); else login(e.message); });
+} else login();
+// Back in the app after a while: newest data, and the open tasks again.
+let away = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { away = Date.now(); return; }
+  if (!S || !away || Date.now() - away < 120000 || $('#dlg').open) return;
+  picsFor = '';
+  tellAgain();
+  renew().catch(() => {});
+});
 </script>
 <script src="app.js"></script>
 </body>
