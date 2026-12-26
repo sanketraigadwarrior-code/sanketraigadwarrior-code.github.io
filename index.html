@@ -258,6 +258,7 @@ function tabs() {
 function draw() {
   if (!tabs().some((t) => t[0] === view)) view = 'today';
   loadPics();
+  syncBell();
   const railX = $('.rail')?.scrollLeft || 0;
   $('#root').innerHTML = `
   <div class="bar">${brand()}<button class="btn sm" data-act="account">${esc(S.me.name)}</button></div>
@@ -265,7 +266,7 @@ function draw() {
     ${tabs().map(([k, l, n]) => `<button data-act="go" data-id="${k}" ${k === view ? 'aria-current="page"' : ''}><span>${l}</span>${n ? `<span class="count">${n}</span>` : ''}</button>`).join('')}
     <span class="out" style="flex:1"></span>
     <button class="out" data-act="account"><span>${esc(S.me.name)}<br><span class="small">${esc(S.me.code || ROLE[S.me.role])}</span></span></button>
-  </nav><main>${VIEWS[view]()}</main></div>`;
+  </nav><main>${bellCard()}${VIEWS[view]()}</main></div>`;
   $('.rail').scrollLeft = railX;
 }
 const head = (title, acts = '', sub = '') => `<div class="head"><div><h1>${title}</h1>${sub ? `<p class="soft">${sub}</p>` : ''}</div><div class="acts">${acts}</div></div>`;
@@ -321,6 +322,22 @@ const taskRow = (t) => `<div class="row"><div><b>${esc(t.title)}</b>${t.detail ?
   <div class="acts">${t.status === 'Open' ? wa(t.assigneeId, taskMsg(t)) + b('taskDone', 'Mark done', t.id, 'sm') : b('taskUndo', 'Reopen', t.id, 'sm')}${admin() || t.byId === S.me.id ? b('taskDelete', 'Delete', t.id, 'sm bad') : ''}</div></div>`;
 const leaveRow = (l) => `<div class="row"><div><b>${nm(l.personId)}</b> ${tag(l.status)}<p>${dt(l.from)}${l.to !== l.from ? ' to ' + dt(l.to) : ''}: ${esc(l.reason)}</p></div>
   <div class="acts">${l.status !== 'Pending' ? '' : l.personId === S.me.id ? b('leaveCancel', 'Cancel', l.id, 'sm') : boss() ? b('leaveYes', 'Approve', l.id, 'sm main') + b('leaveNo', 'Reject', l.id, 'sm') : ''}</div></div>`;
+/** Phone notifications: window.phonePush is in app.js, so only the installed app and its web page have them. */
+let bell = '', bellFor = '';
+const phone = (what, key) => window.phonePush ? window.phonePush(what, key).catch(() => ({ perm: 'none' })) : Promise.resolve({ perm: 'none' });
+/** When this phone already said yes: tells the server, once per login, who uses it now. */
+async function syncBell() {
+  const t = store.get(), key = S && S.push;
+  if (!key || !window.phonePush || bellFor === t) return;
+  bellFor = t;
+  const r = await phone('look', key), was = bell;
+  bell = r.perm;
+  if (r.sub && store.get() === t) await call('pushOn', r.sub).catch(() => { bellFor = ''; });
+  if (S && was !== bell) draw();
+}
+const bellCard = () => !S.push || (view !== 'today' && bell !== 'default') ? '' : bell === 'default' ? `<section class="panel"><h2>Notifications on this phone</h2><p class="soft" style="margin-bottom:12px">New tasks and messages come in the notification bar, also when the CRM is closed.</p>${b('bell', 'Turn on', '', 'main')}</section>`
+  : bell === 'denied' ? '<section class="panel"><h2>Notifications are blocked</h2><p class="soft">Open the phone settings, find Raigad Warriors (or Chrome) under Apps, tap Notifications and allow them. Then open the CRM again.</p></section>'
+  : bell === 'ios' ? '<section class="panel"><h2>Notifications on iPhone</h2><p class="soft">First install the CRM: tap Share, then Add to Home Screen. Open it from there and turn notifications on.</p></section>' : '';
 const byNew = (k) => (x, y) => y[k].localeCompare(x[k]);
 
 const VIEWS = {
@@ -380,8 +397,8 @@ const VIEWS = {
 
   team() {
     const all = admin() ? S.people : S.directory;
-    const off = (p) => !admin() ? '' : !p.active ? tag('Not active', 'bad') : p.hasPin ? '' : tag('No PIN yet', 'warn');
-    const acts = (p) => { const own = person(p.id); return (own && own.mobile && p.id !== S.me.id ? `<a class="btn sm" href="tel:+91${esc(own.mobile)}">Call</a>` : '') + wa(p.id, '') + (admin() ? b('personEdit', 'Edit', p.id, 'sm') : ''); };
+    const off = (p) => !admin() ? '' : !p.active ? tag('Not active', 'bad') : !p.hasPin ? tag('No PIN yet', 'warn') : S.push && !S.phones.includes(p.id) ? tag('Notifications off') : '';
+    const acts = (p) => { const own = person(p.id); return (own && own.mobile && p.id !== S.me.id ? `<a class="btn sm" href="tel:+91${esc(own.mobile)}">Call</a>` : '') + wa(p.id, '') + (admin() ? (p.id !== S.me.id ? b('pinReset', 'Reset PIN', p.id, 'sm') : '') + b('personEdit', 'Edit', p.id, 'sm') : ''); };
     const num = (p) => admin() ? `<p class="num">${p.mobile ? esc(p.mobile.slice(0, 5) + ' ' + p.mobile.slice(5)) : 'No mobile number'}</p>` : '';
     const you = (p) => p.id === S.me.id ? tag('You', 'tint') : '';
     const card = (m) => {
@@ -631,7 +648,7 @@ function tell() {
   pop(ms.length ? 'New message' : todo, `<div class="mytasks">${ms.map((n) => `<div class="row" data-read="${esc(n.id)}"><div><b>${esc(n.title)}</b><p style="white-space:pre-line">${esc(n.body)}</p><p class="small soft">${nm(n.byId)}, ${dt(n.createdAt)} ${tm(n.createdAt)}</p></div></div>`).join('')}${ms.length && ts.length ? `<h2 style="margin-top:18px">${todo}</h2>` : ''}${ts.map(taskRow).join('')}</div>${b('close', 'OK', '', 'main')}`);
 }
 /** One tap for the admin: all BSMs, one team, or everybody. It pops up in their CRM; WhatsApp opens with the same text ready. */
-const msgPanel = () => admin() ? `<section class="panel"><h2>Send a message</h2><p class="soft" style="margin-bottom:12px">It pops up in their CRM when they open it.</p><div class="acts">${b('msg', 'All BSM', 'bsm', 'main')}${b('msg', 'One team', 'team', 'main')}${b('msg', 'All BSM + FTC', '', 'main')}</div></section>` : '';
+const msgPanel = () => admin() ? `<section class="panel"><h2>Send a message</h2><p class="soft" style="margin-bottom:12px">It pops up in their CRM${S.push ? ' and comes in the notification bar of their phone' : ' when they open it'}.</p><div class="acts">${b('msg', 'All BSM', 'bsm', 'main')}${b('msg', 'One team', 'team', 'main')}${b('msg', 'All BSM + FTC', '', 'main')}</div></section>` : '';
 const msgTo = (id) => workers().filter((p) => !id || (id === 'bsm' ? p.role === 'manager' : teamOf(p) === id));
 function msgForm(id) {
   const ms = managers().filter((m) => m.active);
@@ -640,7 +657,7 @@ function msgForm(id) {
     'Send to all', async (d) => {
       if (!(await change('noticeAdd', { ...d, title: 'Message from ' + S.me.name }))) return;
       const to = msgTo(d.teamId), text = d.body.trim();
-      pop('Message sent', `<p><b>${to.length} people</b> will see it as a pop-up when they open the CRM.</p><h2 style="margin:18px 0 6px">Also on WhatsApp</h2><p class="soft" style="margin-bottom:12px">The message is ready. Choose your WhatsApp group and press send.</p><a class="btn wa" href="https://wa.me/?text=${encodeURIComponent(text + '\n\n' + S.me.name + ', Sanket Raigad Warriors')}" target="_blank" rel="noopener">Send to a WhatsApp group</a><details style="margin-top:16px"><summary>Or one by one</summary>${to.map((p) => `<div class="row"><b>${esc(p.name)}</b>${wa(p.id, text)}</div>`).join('')}</details>`);
+      pop('Message sent', `<p><b>${to.length} people</b> will see it as a pop-up when they open the CRM.${S.push ? ` It also went to the notification bar of ${to.filter((p) => S.phones.includes(p.id)).length} of them, who have notifications on.` : ''}</p><h2 style="margin:18px 0 6px">Also on WhatsApp</h2><p class="soft" style="margin-bottom:12px">The message is ready. Choose your WhatsApp group and press send.</p><a class="btn wa" href="https://wa.me/?text=${encodeURIComponent(text + '\n\n' + S.me.name + ', Sanket Raigad Warriors')}" target="_blank" rel="noopener">Send to a WhatsApp group</a><details style="margin-top:16px"><summary>Or one by one</summary>${to.map((p) => `<div class="row"><b>${esc(p.name)}</b>${wa(p.id, text)}</div>`).join('')}</details>`);
     });
 }
 const tellAgain = () => { told = ''; tell(); };
@@ -694,7 +711,18 @@ const ACT = {
   account: () => pop(esc(S.me.name), `<p class="soft">${S.me.code ? esc(S.me.code) + ', ' : ''}${esc(S.me.designation || ROLE[S.me.role])}</p><div class="acts" style="margin-top:16px">${b('refresh', 'Refresh data')}${b('pin', 'Change PIN')}${admin() ? b('personEdit', 'Edit my details', S.me.id) : ''}${b('logout', 'Log out')}</div>`),
   refresh: async () => { picsFor = ''; if (await run('boot', {}, 'Up to date')) tellAgain(); },
   pin: () => form('Change PIN', inp('oldPin', 'Current PIN', '', 'type="password" inputmode="numeric" maxlength="6" autocomplete="current-password"') + inp('newPin', 'New PIN (4 to 6 digits)', '', 'type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"'), 'Change PIN', async (d) => { const r = await call('pinChange', d); store.set(r.token); S = r.boot; keep(S); $('#dlg').close(); draw(); toast('PIN changed'); }),
-  logout: async () => { try { await call('logout'); } catch {} store.set(''); S = null; snap = ''; pics = {}; picsFor = ''; rep = null; proj = null; names = null; view = 'today'; $('#dlg').close(); login(); },
+  pinReset: (id) => form('New PIN for ' + nm(id), inp('pin', 'New PIN (4 to 6 digits)', '', 'inputmode="numeric" maxlength="6" autocomplete="off"') + '<p class="small soft">The old PIN stops at once and this person is logged out on every phone.</p>', 'Save new PIN', async (d) => {
+    if (!(await change('pinReset', { id, pin: d.pin }))) return;
+    pop('New PIN saved', `<p><b>${nm(id)}</b> logs in with this PIN now:</p><p style="font-size:30px;font-weight:700;margin:10px 0">${esc(d.pin)}</p>${wa(id, `तुमचा CRM चा नवीन PIN: *${d.pin}*\nहा PIN कोणालाही सांगू नका.\nhttps://sanketraigadwarrior-code.github.io/`)}`);
+  }),
+  bell: async () => {
+    const r = await phone('on', S.push);
+    bell = r.perm;
+    if (r.sub) { try { await call('pushOn', { ...r.sub, test: true }); toast('Notifications are on'); } catch (e) { bell = 'default'; toast(e.message); } }
+    else if (bell === 'default') toast('Tap Turn on again, then Allow.');
+    if (S) draw();
+  },
+  logout: async () => { const r = await phone('look'); try { await call('logout', { e: r.sub ? r.sub.e : '' }); } catch {} store.set(''); S = null; snap = ''; pics = {}; picsFor = ''; rep = null; proj = null; names = null; view = 'today'; $('#dlg').close(); login(); },
   csv: () => {
     if (!rep) return;
     saveCsv(`report-${rep.from}-to-${rep.to}`, [[...(admin() ? ['DME code'] : []), 'Name', 'Manager', 'Days present', 'Days on leave', 'Tasks done', 'Tasks late'], ...LISTS.rows().map((r) => [...(admin() ? [r.code] : []), r.name, S.names[r.managerId], r.days, r.leave, r.tasks, r.late])]);
