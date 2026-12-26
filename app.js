@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '2554012ae2';
+const VERSION = 'b502de5e80';
 const newest = async () => (await (await fetch('version.json?' + Date.now(), { cache: 'no-store' })).json()).v;
 /* A newer version is on the server: the login page marks its Update button, inside the CRM a page asks for it. */
 async function checkVersion() {
@@ -16,6 +16,7 @@ async function update(button) {
   sessionStorage.updated = Date.now();
   try {
     for (const k of await caches.keys()) await caches.delete(k);
+    await fetch('app.js', { cache: 'reload' }); // a browser without the service worker would keep the old one for ten minutes
     const r = await navigator.serviceWorker.getRegistration();
     if (r) await Promise.race([r.update(), new Promise((ok) => setTimeout(ok, 5000))]);
   } catch {}
